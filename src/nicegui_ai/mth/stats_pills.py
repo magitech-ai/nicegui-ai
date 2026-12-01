@@ -23,9 +23,7 @@ class MthStatsPills(ui.row):
     def __init__(self, metrics: MthSessionStats | None = None) -> None:
         super().__init__()
         self.metrics = metrics or MthSessionStats()
-        self.classes(
-            "w-full items-center justify-between px-2 py-1 text-xs select-none"
-        )
+        self.classes("items-center gap-2 px-1 py-0.5 text-xs select-none")
         self._build_ui()
 
     def _build_ui(self) -> None:

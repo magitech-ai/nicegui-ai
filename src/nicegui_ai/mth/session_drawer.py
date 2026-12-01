@@ -33,7 +33,7 @@ class MthSessionRow(ui.row):
         self.on_delete = on_delete
 
         active_cls = (
-            "bg-[#1c202e] text-white border border-[#2c3345]"
+            "bg-[#1c202e] text-slate-100 border border-[#2c3345]"
             if is_active
             else "text-slate-400 hover:bg-[#141721] hover:text-slate-200 border border-transparent"
         )
@@ -361,7 +361,7 @@ class MthSessionDrawer(ui.element):
                 with ui.row().classes("items-center gap-2 overflow-hidden"):
                     ui.icon("terminal", size="18px").classes("text-[#3b82f6] shrink-0")
                     ui.label("Magitech Harness").classes(
-                        "font-semibold text-xs tracking-wide text-white truncate"
+                        "font-semibold text-xs tracking-wide text-slate-100 truncate"
                     )
 
                 # Collapse button

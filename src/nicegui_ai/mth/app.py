@@ -248,7 +248,7 @@ class MthApp(ui.element):
 
                     ui.icon("terminal", size="sm").classes("text-[#3b82f6]")
                     ui.label("Magitech Harness").classes(
-                        "font-semibold text-sm tracking-wide text-white"
+                        "font-semibold text-sm tracking-wide text-slate-100"
                     )
                     ui.badge(self.state.active_profile, color="blue-9").classes(
                         "font-mono text-[10px] uppercase"
@@ -259,9 +259,7 @@ class MthApp(ui.element):
                     active_sess = self.state.get_active_session()
                     self.title_label = ui.label(
                         active_sess.title if active_sess else "Magitech Session"
-                    ).classes(
-                        "text-xs font-medium text-slate-300 truncate max-w-sm hidden md:block"
-                    )
+                    ).classes("text-xs font-medium text-slate-300 truncate max-w-sm")
 
                     self.view_tabs_row = ui.row().classes(
                         "items-center gap-0.5 bg-[#0b0d13] border border-[#232736] rounded-lg p-0.5"
@@ -274,7 +272,7 @@ class MthApp(ui.element):
                             )
                             .props("dense flat no-caps size=xs")
                             .classes(
-                                "px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#1c202e] text-white"
+                                "px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#1c202e] text-slate-100"
                             )
                         )
                         self.trajectory_tab_btn = (
@@ -327,6 +325,63 @@ class MthApp(ui.element):
                         ui.tooltip(
                             "Toggle right inspector (diff, files, terminal, jobs)"
                         ).classes("text-xs")
+
+                    # Conversation Header More (...) Menu
+                    with (
+                        ui.button(icon="more_horiz")
+                        .props("dense flat round size=sm")
+                        .classes("text-slate-400 hover:text-white")
+                        .tooltip("More options")
+                    ) as self.more_menu_btn:
+                        with ui.menu().classes(
+                            "bg-[#141722] border border-[#262c3d] p-1.5 rounded-xl shadow-2xl min-w-[200px]"
+                        ):
+                            ui.menu_item(
+                                "Toggle Light / Dark Theme",
+                                on_click=self.toggle_theme,
+                            ).classes(
+                                "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                            )
+                            ui.menu_item(
+                                "Toggle Coding Tools",
+                                on_click=lambda: self.apply_settings(
+                                    coding_tools=not self.state.coding_tools
+                                ),
+                            ).classes(
+                                "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                            )
+                            if self.on_navigate is not None:
+                                nav_cb = self.on_navigate
+                                ui.separator().classes("bg-[#232736] my-1")
+                                ui.menu_item(
+                                    "Share Session (Liveshare)",
+                                    on_click=lambda cb=nav_cb: cb("liveshare"),
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Plugins & Marketplace",
+                                    on_click=lambda cb=nav_cb: cb("plugins"),
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                            ui.separator().classes("bg-[#232736] my-1")
+                            if self.on_open_shortcuts is not None:
+                                sc_cb = self.on_open_shortcuts
+                                ui.menu_item(
+                                    "Keyboard Shortcuts (Ctrl+/)",
+                                    on_click=sc_cb,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                            if self.on_open_settings is not None:
+                                st_cb = self.on_open_settings
+                                ui.menu_item(
+                                    "Settings (Ctrl+,)",
+                                    on_click=st_cb,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
 
             # 2. 3-Column Shell Frame (Sidebar | Center Main | Session Panel | Right Inspector)
             with ui.row().classes("w-full flex-grow overflow-hidden flex-nowrap"):
@@ -408,7 +463,7 @@ class MthApp(ui.element):
         self.timeline.set_visibility(is_chat)
         self.trajectory_view.set_visibility(not is_chat)
         active_cls = (
-            "px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#1c202e] text-white"
+            "px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#1c202e] text-slate-100"
         )
         inactive_cls = "px-2.5 py-0.5 rounded-md text-xs font-medium text-slate-400 hover:text-white"
         self.chat_tab_btn.classes(replace=active_cls if is_chat else inactive_cls)
@@ -543,6 +598,12 @@ class MthApp(ui.element):
         self.state.jobs = list(jobs)
         self.inspector_drawer.update_jobs(self.state.jobs)
         self.session_panel.refresh()
+
+    def toggle_theme(self) -> str:
+        """Toggle between light and dark theme modes."""
+        next_mode = "light" if self.state.theme_mode == "dark" else "dark"
+        self.apply_settings(theme_mode=next_mode)
+        return next_mode
 
     def toggle_sidebar(self) -> None:
         """Toggle left sidebar between collapsed rail and expanded drawer."""

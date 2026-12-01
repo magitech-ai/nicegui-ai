@@ -121,6 +121,26 @@ body[data-ds-dark-theme="true"] {
   --dsw-elevation-prominent: 0 0 0 0.5px var(--dsw-alias-border-l4), 0 18px 44px rgba(0, 0, 0, 0.56);
 }
 
+/* Explicit Light Theme override (wins even if Quasar keeps body--dark) */
+body[data-ds-dark-theme="false"] {
+  --dsw-alias-bg-base: #ffffff;
+  --dsw-alias-bg-layer-1: #ffffff;
+  --dsw-alias-bg-layer-2: #f8fafc;
+  --dsw-alias-bg-layer-3: #f1f5f9;
+  --dsw-specific-sidebar-fill: rgb(249, 250, 251);
+  --dsw-specific-input-major: #ffffff;
+  --dsw-specific-bubble: rgb(237, 243, 254);
+  --dsw-alias-card-fill: rgb(250, 250, 250);
+  --dsw-alias-card-hover: rgb(245, 245, 245);
+  --dsw-alias-label-primary: rgb(15, 17, 21);
+  --dsw-alias-label-secondary: rgb(97, 102, 107);
+  --dsw-alias-label-tertiary: rgb(129, 133, 140);
+  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
+  --dsw-alias-border-l2: rgba(0, 0, 0, 0.08);
+  --dsw-alias-border-l3: rgba(0, 0, 0, 0.12);
+  --dsw-alias-border-l4: rgba(0, 0, 0, 0.16);
+}
+
 body {
   background-color: var(--dsw-alias-bg-base) !important;
   color: var(--dsw-alias-label-primary) !important;
@@ -202,6 +222,64 @@ body {
   display: none !important;
 }
 
+/* Light-mode bridge so dark-first Tailwind utility classes honor DSH Light tokens */
+body[data-ds-dark-theme="false"] [class*="bg-[#090a0f]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#0b0d13]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#0c0d12]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#0d0f15]"] {
+  background-color: var(--dsw-alias-bg-base) !important;
+}
+
+body[data-ds-dark-theme="false"] [class*="bg-[#10121b]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#11131a]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#12151e]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#141722]"] {
+  background-color: var(--dsw-specific-sidebar-fill) !important;
+}
+
+body[data-ds-dark-theme="false"] [class*="bg-[#161922]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#161a26]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#1a1f2c]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#1c202d]"],
+body[data-ds-dark-theme="false"] [class*="bg-[#1c202e]"] {
+  background-color: var(--dsw-alias-bg-layer-3) !important;
+}
+
+body[data-ds-dark-theme="false"] [class*="border-[#1c202e]"],
+body[data-ds-dark-theme="false"] [class*="border-[#1e2230]"],
+body[data-ds-dark-theme="false"] [class*="border-[#232736]"],
+body[data-ds-dark-theme="false"] [class*="border-[#262b3a]"],
+body[data-ds-dark-theme="false"] [class*="border-[#262c3d]"],
+body[data-ds-dark-theme="false"] [class*="border-[#2b3345]"],
+body[data-ds-dark-theme="false"] [class*="border-[#2c3345]"] {
+  border-color: var(--dsw-alias-border-l3) !important;
+}
+
+html body[data-ds-dark-theme="false"] .text-white,
+html body[data-ds-dark-theme="false"] .text-slate-100,
+html body[data-ds-dark-theme="false"] .text-slate-200 {
+  color: rgb(15, 17, 21) !important;
+}
+
+html body[data-ds-dark-theme="false"] .text-slate-300,
+html body[data-ds-dark-theme="false"] .text-slate-400 {
+  color: rgb(97, 102, 107) !important;
+}
+
+html body[data-ds-dark-theme="false"] .text-slate-500 {
+  color: rgb(129, 133, 140) !important;
+}
+
+/* Preserve white ink on primary/semantic solid buttons in light mode */
+html body[data-ds-dark-theme="false"] .bg-blue-600,
+html body[data-ds-dark-theme="false"] .bg-blue-600 *,
+html body[data-ds-dark-theme="false"] [class*="bg-[#3b82f6]"],
+html body[data-ds-dark-theme="false"] [class*="bg-[#3b82f6]"] *,
+html body[data-ds-dark-theme="false"] .bg-primary,
+html body[data-ds-dark-theme="false"] .bg-primary * {
+  color: #ffffff !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -215,19 +293,24 @@ body {
 def apply_theme_mode(mode: str = "dark") -> None:
     """Apply 'dark', 'light', or 'system' theme mode to the active page."""
     normalized = mode if mode in ("dark", "light", "system") else "dark"
-    dark = ui.dark_mode()
-    if normalized == "light":
-        dark.disable()
-    elif normalized == "system":
-        dark.auto()
-    else:
-        dark.enable()
     try:
         if getattr(core, "loop", None) is not None:
-            is_dark = "true" if normalized == "dark" else "false"
-            ui.run_javascript(
-                f"document.body && document.body.setAttribute('data-ds-dark-theme', '{is_dark}');"
-            )
+            if normalized == "system":
+                ui.run_javascript(
+                    "const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;"
+                    "if (window.Quasar && window.Quasar.Dark) window.Quasar.Dark.set(isDark);"
+                    "document.body && document.body.setAttribute('data-ds-dark-theme', isDark ? 'true' : 'false');"
+                    "document.body && document.body.classList.toggle('body--dark', isDark);"
+                    "document.body && document.body.classList.toggle('body--light', !isDark);"
+                )
+            else:
+                is_dark = "true" if normalized == "dark" else "false"
+                ui.run_javascript(
+                    f"if (window.Quasar && window.Quasar.Dark) window.Quasar.Dark.set({is_dark});"
+                    f"document.body && document.body.setAttribute('data-ds-dark-theme', '{is_dark}');"
+                    f"document.body && document.body.classList.toggle('body--dark', {is_dark});"
+                    f"document.body && document.body.classList.toggle('body--light', !{is_dark});"
+                )
     except Exception:
         pass
 

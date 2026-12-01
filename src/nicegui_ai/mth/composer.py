@@ -123,6 +123,7 @@ class MthModelSelectDialog(ui.dialog):
 
     def _set_effort(self, effort: str) -> None:
         self.reasoning_effort = effort
+        self.clear()
         self._build_ui()
 
     def _render_model_list(self) -> None:
@@ -290,18 +291,69 @@ class MthComposer(ui.column):
                 with ui.row().classes("w-full items-center justify-between pt-1"):
                     # Left tools
                     with ui.row().classes("items-center gap-2"):
-                        # Add (+) Button (28px circle)
-                        self.add_btn = (
-                            ui.button(
-                                icon="add",
-                                on_click=self._open_command_picker,
-                            )
+                        # Add (+) Button with DSH Grouped MenuSurface (Add + Commands)
+                        with (
+                            ui.button(icon="add")
                             .props("dense flat round size=sm")
                             .classes(
                                 "w-7 h-7 bg-[#1c202d] hover:bg-[#282e40] text-slate-300 hover:text-white"
                             )
-                            .tooltip("Add / Commands (/)")
-                        )
+                            .tooltip("Add / Commands")
+                        ) as self.add_btn:
+                            with ui.menu().classes(
+                                "bg-[#141722] border border-[#262c3d] p-1.5 rounded-xl shadow-2xl min-w-[200px]"
+                            ):
+                                ui.label("ADD").classes(
+                                    "text-[10px] font-mono text-slate-500 uppercase px-2.5 py-1"
+                                )
+                                ui.menu_item(
+                                    "Attach File",
+                                    on_click=self._handle_attach_click,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Insert @ Reference",
+                                    on_click=self._open_reference_picker,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Set Autonomous Goal",
+                                    on_click=self._open_goal_dialog,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Toggle Plan Mode",
+                                    on_click=self._toggle_plan_mode,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.separator().classes("bg-[#232736] my-1")
+                                ui.label("COMMANDS").classes(
+                                    "text-[10px] font-mono text-slate-500 uppercase px-2.5 py-1"
+                                )
+                                ui.menu_item(
+                                    "Command Fastpicker (/)",
+                                    on_click=self._open_command_picker,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Compact Context (/compact)",
+                                    on_click=lambda: self._select_slash_command(
+                                        "/compact"
+                                    ),
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
+                                ui.menu_item(
+                                    "Switch Model",
+                                    on_click=self._open_model_dialog,
+                                ).classes(
+                                    "text-xs text-slate-200 hover:bg-[#1f2535] px-2.5 py-1.5 rounded-lg"
+                                )
 
                         # Command Fastpicker trigger (/)
                         ui.button(
@@ -310,6 +362,14 @@ class MthComposer(ui.column):
                         ).props("dense flat round size=sm").classes(
                             "w-7 h-7 bg-[#1c202d] hover:bg-[#282e40] text-slate-400 hover:text-blue-400 font-mono font-bold text-xs"
                         ).tooltip("Slash Commands")
+
+                        # Reference trigger (@)
+                        ui.button(
+                            "@",
+                            on_click=self._open_reference_picker,
+                        ).props("dense flat round size=sm").classes(
+                            "w-7 h-7 bg-[#1c202d] hover:bg-[#282e40] text-slate-400 hover:text-blue-400 font-mono font-bold text-xs"
+                        ).tooltip("Reference file or session (@)")
 
                         # Attach File Button (paperclip)
                         self.attach_btn = (
@@ -385,8 +445,10 @@ class MthComposer(ui.column):
                             .tooltip("Send (Enter)")
                         )
 
-            # 2. Dock Container (Stats pills + Context Occupancy meter)
-            with ui.row().classes("w-full items-center justify-between px-1"):
+            # 2. Dock Container (Stats pills + Context Occupancy meter on one line)
+            with ui.row().classes(
+                "w-full items-center justify-between px-1 flex-nowrap"
+            ):
                 # Left: Session Stats Pills (Tokens, Speed, TTFT, Cache)
                 self.stats_pills = MthStatsPills(metrics=metrics)
 
@@ -774,3 +836,169 @@ class MthComposer(ui.column):
     def clear_approval(self) -> None:
         """Dismiss any active composer takeover card."""
         self.takeover_slot.clear()
+
+    def show_plan_review(
+        self,
+        title: str,
+        summary: str,
+        *,
+        on_view_full: Callable[[], Any] | None = None,
+        on_approve: Callable[[], Any] | None = None,
+        on_request_changes: Callable[[], Any] | None = None,
+    ) -> None:
+        """Display DSH-parity Plan Review composer takeover card."""
+        self.takeover_slot.clear()
+        with self.takeover_slot:
+            with ui.card().classes(
+                "w-full bg-[#141824] border border-blue-500/40 rounded-2xl p-3.5 shadow-xl gap-2"
+            ):
+                with ui.row().classes("w-full items-center justify-between"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.element("div").classes(
+                            "w-2 h-2 rounded-full bg-blue-400 animate-pulse"
+                        )
+                        ui.label("Plan review").classes(
+                            "text-xs font-mono font-semibold text-blue-300 uppercase"
+                        )
+                    if on_view_full is not None:
+                        ui.button("View full plan", on_click=on_view_full).props(
+                            "dense flat no-caps size=xs"
+                        ).classes("text-xs text-blue-400")
+                ui.label(title).classes("text-sm font-semibold text-white")
+                ui.label(summary).classes("text-xs text-slate-400 line-clamp-2")
+                with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                    ui.button(
+                        "Request changes",
+                        on_click=lambda: self._settle_plan(on_request_changes),
+                    ).props("dense flat no-caps size=sm").classes(
+                        "text-slate-300 hover:text-white px-3"
+                    )
+                    ui.button(
+                        "Approve",
+                        on_click=lambda: self._settle_plan(on_approve),
+                    ).props("dense unelevated no-caps size=sm").classes(
+                        "bg-blue-600 hover:bg-blue-500 text-white px-4 rounded-lg"
+                    )
+
+    def _settle_plan(self, callback: Callable[[], Any] | None) -> None:
+        self.takeover_slot.clear()
+        if callback is not None:
+            callback()
+
+    def _open_reference_picker(self) -> None:
+        """Open searchable @-reference dialog to insert a file or session reference."""
+        refs = ["@README.md", "@pyproject.toml", "@src/", "@tests/"]
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[380px] bg-[#141722] border border-[#262c3d] p-4 rounded-2xl shadow-2xl gap-3 text-slate-100"
+            ),
+        ):
+            with ui.row().classes(
+                "w-full items-center justify-between pb-1 border-b border-[#232736]"
+            ):
+                ui.label("Insert @ Reference").classes(
+                    "text-sm font-semibold text-white"
+                )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("text-slate-400 hover:text-white")
+
+            ref_input = (
+                ui.input(placeholder="Type path or choose below...")
+                .props("dense outlined autofocus")
+                .classes("w-full text-xs font-mono text-white")
+            )
+
+            def _insert(token: str) -> None:
+                cleaned = token.strip()
+                if cleaned:
+                    if not cleaned.startswith("@"):
+                        cleaned = f"@{cleaned}"
+                    existing = (self.input.value or "").rstrip()
+                    self.input.set_value(f"{existing} {cleaned} ".lstrip())
+                dialog.close()
+
+            with ui.column().classes("w-full gap-1"):
+                for ref in refs:
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-[#1f2535] cursor-pointer text-xs font-mono text-blue-300"
+                        )
+                        .on("click", lambda _, r=ref: _insert(r))
+                    ):
+                        ui.icon("alternate_email", size="14px").classes("text-blue-400")
+                        ui.label(ref)
+
+            with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                ui.button("Cancel", on_click=dialog.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("text-slate-400")
+                ui.button(
+                    "Insert",
+                    on_click=lambda: _insert(str(ref_input.value or "")),
+                ).props("dense unelevated no-caps size=sm").classes(
+                    "bg-blue-600 text-white px-3 rounded-lg"
+                )
+        dialog.open()
+
+    def _open_goal_dialog(self) -> None:
+        """Open inline Goal editor dialog to set or update the autonomous goal."""
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[420px] bg-[#141722] border border-[#262c3d] p-4 rounded-2xl shadow-2xl gap-3 text-slate-100"
+            ),
+        ):
+            with ui.row().classes(
+                "w-full items-center justify-between pb-1 border-b border-[#232736]"
+            ):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("flag", size="18px").classes("text-blue-400")
+                    ui.label("Set Autonomous Goal").classes(
+                        "text-sm font-semibold text-white"
+                    )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("text-slate-400 hover:text-white")
+
+            goal_input = (
+                ui.input(
+                    placeholder="Describe the objective to pursue until complete...",
+                    value=self.goal.objective,
+                )
+                .props("dense outlined autofocus")
+                .classes("w-full text-xs text-white")
+            )
+
+            def _save() -> None:
+                obj = str(goal_input.value or "").strip()
+                if obj:
+                    self.set_goal(
+                        MthGoalState(objective=obj, active=True, round_count=1),
+                        on_toggle_pause=lambda: self._toggle_goal_pause(),
+                        on_clear=lambda: self.set_goal(MthGoalState()),
+                    )
+                dialog.close()
+
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=dialog.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("text-slate-400")
+                ui.button("Set Goal", on_click=_save).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("bg-blue-600 text-white px-4 rounded-lg")
+        dialog.open()
+
+    def _toggle_goal_pause(self) -> None:
+        self.set_goal(
+            MthGoalState(
+                objective=self.goal.objective,
+                active=self.goal.active,
+                paused=not self.goal.paused,
+                round_count=self.goal.round_count,
+            ),
+            on_toggle_pause=lambda: self._toggle_goal_pause(),
+            on_clear=lambda: self.set_goal(MthGoalState()),
+        )

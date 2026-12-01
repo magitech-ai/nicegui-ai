@@ -13,11 +13,16 @@ from .state import MthDiffItem, MthJobItem
 
 
 class MthDiffPreview(ui.column):
-    """Unified file diff and document code/Markdown viewer."""
+    """Unified file diff and document code/Markdown viewer with DSH Guide empty state."""
 
-    def __init__(self, diff_item: MthDiffItem | None = None) -> None:
+    def __init__(
+        self,
+        diff_item: MthDiffItem | None = None,
+        on_open_tab: Callable[[str], Any] | None = None,
+    ) -> None:
         super().__init__()
         self.diff_item = diff_item
+        self.on_open_tab = on_open_tab
         self.wrap_lines: bool = False
         self.render_markdown: bool = False
         self.classes("w-full flex-grow p-3 overflow-y-auto")
@@ -28,15 +33,71 @@ class MthDiffPreview(ui.column):
         with self:
             if not self.diff_item:
                 with ui.column().classes(
-                    "w-full h-full items-center justify-center text-slate-500 gap-2 my-auto"
+                    "w-full h-full items-center justify-center text-slate-400 gap-3 my-auto px-2"
                 ):
-                    ui.icon("difference", size="36px").classes("text-slate-600")
-                    ui.label("No file selected or modified yet.").classes(
-                        "text-xs font-mono"
+                    ui.icon("difference", size="32px").classes("text-blue-400")
+                    ui.label("Inspector Guide").classes(
+                        "text-sm font-semibold text-white"
                     )
-                    ui.label(
-                        "Select a file in Workspace Files or click a changed file card."
-                    ).classes("text-[11px] text-slate-600 text-center max-w-[240px]")
+                    ui.label("No file selected or modified yet.").classes(
+                        "text-xs font-mono text-slate-500"
+                    )
+                    guide_cards = (
+                        (
+                            "files",
+                            "Workspace files",
+                            "Browse and preview files",
+                            "folder_open",
+                            "Ctrl+P",
+                        ),
+                        (
+                            "terminal",
+                            "New terminal",
+                            "Run commands in workspace",
+                            "terminal",
+                            "Ctrl+`",
+                        ),
+                        (
+                            "jobs",
+                            "Background jobs",
+                            "Monitor and stop live jobs",
+                            "work_outline",
+                            "Jobs",
+                        ),
+                    )
+                    with ui.column().classes("w-full gap-2 pt-2"):
+                        for tab_id, title, subtitle, icon, badge in guide_cards:
+                            with (
+                                ui.card()
+                                .classes(
+                                    "w-full bg-[#11131a] hover:bg-[#1a1f2c] border border-[#232736] rounded-[20px] p-3 cursor-pointer transition-colors"
+                                )
+                                .on(
+                                    "click",
+                                    lambda _, t=tab_id: (
+                                        self.on_open_tab(t)
+                                        if self.on_open_tab
+                                        else None
+                                    ),
+                                )
+                            ):
+                                with ui.row().classes(
+                                    "w-full items-center justify-between"
+                                ):
+                                    with ui.row().classes("items-center gap-2.5"):
+                                        ui.icon(icon, size="18px").classes(
+                                            "text-blue-400"
+                                        )
+                                        with ui.column().classes("gap-0"):
+                                            ui.label(title).classes(
+                                                "text-xs font-semibold text-white"
+                                            )
+                                            ui.label(subtitle).classes(
+                                                "text-[11px] text-slate-500"
+                                            )
+                                    ui.badge(badge, color="dark").classes(
+                                        "font-mono text-[10px] text-slate-400"
+                                    )
                 return
 
             is_md = self.diff_item.file_path.lower().endswith(".md")
@@ -556,7 +617,10 @@ class MthInspectorDrawer(ui.element):
                 "w-full flex-grow overflow-hidden"
             )
             with self.body_container:
-                self.diff_view = MthDiffPreview(diff_item=self.active_diff)
+                self.diff_view = MthDiffPreview(
+                    diff_item=self.active_diff,
+                    on_open_tab=self.set_tab,
+                )
                 self.file_tree = MthFileTree(
                     workspace_root=self.workspace_root,
                     on_file_select=self._handle_file_select,

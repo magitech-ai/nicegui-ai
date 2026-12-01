@@ -714,8 +714,9 @@ class MthTimeline(ui.element):
 
     def _build_ui(self) -> None:
         with self:
-            # 1. Turn Navigator Rail
+            # 1. Turn Navigator Rail (hidden until turns exist)
             self.navigator = MthTurnNavigator()
+            self.navigator.set_visibility(False)
 
             # 2. Main Scroll Area
             self.scroll_area = ui.scroll_area().classes("w-full h-full px-8 py-6")
@@ -725,7 +726,7 @@ class MthTimeline(ui.element):
                 )
                 self._render_empty_hero()
 
-            # 3. Floating "Scroll to Bottom" Button
+            # 3. Floating "Scroll to Bottom" Button (hidden until turns exist)
             self.to_bottom_btn = (
                 ui.button(icon="keyboard_arrow_down", on_click=self.scroll_to_bottom)
                 .props("dense round unelevated color=primary")
@@ -733,6 +734,7 @@ class MthTimeline(ui.element):
                     "absolute right-6 bottom-4 z-20 shadow-lg text-white hover:scale-105 transition-transform"
                 )
             )
+            self.to_bottom_btn.set_visibility(False)
 
     def _render_empty_hero(self) -> None:
         """Render centered DSH-parity empty hero state when a session has no turns."""
@@ -743,7 +745,7 @@ class MthTimeline(ui.element):
             with self._hero_container:
                 ui.icon("terminal", size="40px").classes("text-blue-400")
                 ui.label("What can I help you build?").classes(
-                    "text-xl font-semibold text-white tracking-tight"
+                    "text-xl font-semibold text-slate-100 tracking-tight"
                 )
                 with ui.row().classes(
                     "items-center gap-1.5 px-3 py-1 rounded-full bg-[#161922] border border-[#232736] text-xs font-mono text-slate-400"
@@ -798,6 +800,8 @@ class MthTimeline(ui.element):
         if session is not None:
             self.workspace_name = session.workspace
         if session is None or not session.turns:
+            self.navigator.set_visibility(False)
+            self.to_bottom_btn.set_visibility(False)
             self._render_empty_hero()
             return
         for turn in session.turns:
@@ -806,6 +810,8 @@ class MthTimeline(ui.element):
     def render_turn(self, turn: MthTurnItem) -> None:
         """Render a turn card into the timeline and register in navigator."""
         self._hide_hero()
+        self.navigator.set_visibility(True)
+        self.to_bottom_btn.set_visibility(True)
         self.rendered_turns[turn.turn_id] = turn
 
         with self.content_column:
