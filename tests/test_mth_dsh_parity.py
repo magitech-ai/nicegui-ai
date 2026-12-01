@@ -1,0 +1,247 @@
+"""Tests for DSH-parity upgrades in nicegui_ai.mth."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from nicegui import ui
+
+from nicegui_ai.mth import (
+    MthApp,
+    MthAppState,
+    MthDeliverableItem,
+    MthDiffItem,
+    MthDiffPreview,
+    MthFileTree,
+    MthGoalState,
+    MthJobItem,
+    MthJobsPanel,
+    MthQueuedMessage,
+    MthSession,
+    MthSessionPanel,
+    MthSharedTaskItem,
+    MthSubagentItem,
+    MthToolCallItem,
+    MthTrajectoryEntry,
+    MthTrajectoryView,
+    ToolExecutionStatus,
+    apply_font_sizes,
+    apply_theme_mode,
+    setup_mth_theme,
+)
+
+
+def test_theme_modes_and_font_sizes() -> None:
+    """Exercise light, dark, system themes and font-size clamping."""
+    with ui.column():
+        setup_mth_theme("dark")
+        apply_theme_mode("light")
+        apply_theme_mode("system")
+        apply_theme_mode("unknown")
+        apply_font_sizes(14, 12, 13)
+        apply_font_sizes(4, 99, 100)
+
+
+def test_diff_preview_renders_lines_wrap_and_markdown() -> None:
+    """Verify MthDiffPreview renders unified diff lines, wrap toggle, and Markdown preview."""
+    with ui.column():
+        empty = MthDiffPreview(None)
+        assert empty.diff_item is None
+
+        diff = MthDiffItem(
+            file_path="README.md",
+            new_content="# Heading\nBody",
+            diff_text="@@ -1 +1 @@\n-old\n+new\n context",
+            added_lines=1,
+            removed_lines=1,
+        )
+        preview = MthDiffPreview(diff)
+        preview._toggle_wrap()
+        assert preview.wrap_lines is True
+        preview._toggle_markdown()
+        assert preview.render_markdown is True
+        preview._copy_diff()
+
+
+def test_file_tree_search_and_dotfiles(tmp_path: Path) -> None:
+    """Exercise MthFileTree dotfile toggle and search filtering."""
+    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
+    (tmp_path / "app.py").write_text("print(1)", encoding="utf-8")
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "mod.py").write_text("x = 1", encoding="utf-8")
+
+    selected: list[str] = []
+    with ui.column():
+        tree = MthFileTree(workspace_root=str(tmp_path), on_file_select=selected.append)
+        tree._toggle_dotfiles()
+        assert tree.show_dotfiles is True
+        tree.search_input.set_value("mod")
+        tree._handle_search(None)
+        tree._handle_click(str(sub / "mod.py"))
+        assert selected == [str(sub / "mod.py")]
+
+
+def test_jobs_panel_two_press_stop() -> None:
+    """Exercise MthJobsPanel two-press Stop -> Confirm stop and refresh."""
+    killed: list[str] = []
+    refreshed: list[bool] = []
+    job = MthJobItem(
+        job_id="j1", command="pytest", status="running", elapsed_s=2.0, output="ok"
+    )
+
+    with ui.column():
+        panel = MthJobsPanel(
+            jobs=[job],
+            on_kill_job=killed.append,
+            on_refresh=lambda: refreshed.append(True),
+        )
+        # First click arms confirmation
+        panel._handle_stop_click("j1")
+        assert killed == []
+        # Second click executes kill
+        panel._handle_stop_click("j1")
+        assert killed == ["j1"]
+        panel._handle_refresh()
+        assert refreshed == [True]
+        panel.set_jobs([])
+        assert panel.jobs == []
+
+
+def test_trajectory_view_and_session_panel() -> None:
+    """Exercise MthTrajectoryView search and MthSessionPanel sections."""
+    state = MthAppState()
+    state.subagents = [
+        MthSubagentItem(
+            session_id="sub-1", title="Researcher", status="running", duration_s=5.0
+        )
+    ]
+    state.shared_tasks = [
+        MthSharedTaskItem(task_id="t1", title="Audit UI", status="in_progress")
+    ]
+    state.jobs = [MthJobItem(job_id="j1", command="ruff check", status="running")]
+
+    killed: list[str] = []
+    closed: list[bool] = []
+    with ui.column():
+        tv = MthTrajectoryView()
+        tv.add_entry(
+            MthTrajectoryEntry(
+                seq=1, kind="tool-call", title="bash", payload={"cmd": "ls"}
+            )
+        )
+        tv.search_input.set_value("bash")
+        tv._on_search(None)
+        tv.search_input.set_value("nonexistent")
+        tv._on_search(None)
+        tv.set_entries([])
+
+        sp = MthSessionPanel(
+            state, on_close=lambda: closed.append(True), on_kill_job=killed.append
+        )
+        sp.refresh()
+        sp._handle_close()
+        assert closed == [True]
+
+
+def test_mth_app_events_settings_docks_and_views() -> None:
+    """Exercise MthApp apply_ui_event, apply_settings, Chat|Trajectory tabs, and composer docks."""
+    nav_targets: list[str] = []
+    state = MthAppState(sessions=[MthSession(id="s1", title="Main", unread=True)])
+
+    with ui.column():
+        app = MthApp(
+            state=state,
+            on_navigate=nav_targets.append,
+            on_open_settings=lambda: None,
+            on_open_shortcuts=lambda: None,
+        )
+        # Apply live settings
+        app.apply_settings(
+            theme_mode="light",
+            text_font_size=15,
+            code_font_size=13,
+            terminal_font_size=14,
+            work_details_mode="detailed",
+            busy_send_mode="steer",
+            performance_mode="compact",
+            coding_tools=True,
+        )
+        app.set_active_view("trajectory")
+        assert app.state.active_view == "trajectory"
+        app.apply_settings(coding_tools=False)
+        assert app.state.active_view == "chat"
+
+        # Toggle Session Panel
+        app.toggle_session_panel()
+        assert app.state.session_panel_open is True
+
+        # Ingest live UI events (text, reasoning, tool_call, todo_write, tool_result, turn-end)
+        app.apply_ui_event(
+            "reasoning-delta",
+            {"delta": "thinking..."},
+            {"seq": 1, "type": "assistant/message", "payload": {}},
+        )
+        app.apply_ui_event(
+            "tool-call",
+            {"callId": "c1", "name": "todo_write"},
+            {
+                "seq": 2,
+                "type": "tool/call",
+                "payload": {
+                    "args": {
+                        "todos": [
+                            {"id": "1", "content": "Ship UI", "status": "in_progress"}
+                        ]
+                    }
+                },
+            },
+        )
+        assert len(app.state.todos) == 1
+        app.apply_ui_event(
+            "tool-result",
+            {"callId": "c1", "content": "ok"},
+            {"seq": 3, "type": "tool/result", "payload": {}},
+        )
+        app.apply_ui_event(
+            "text-delta",
+            {"delta": "All done!"},
+            {"seq": 4, "type": "assistant/message", "payload": {}},
+        )
+        app.apply_ui_event(
+            "turn-end",
+            {"reason": "stop"},
+            {"seq": 5, "type": "turn/end", "payload": {"reason": "stop"}},
+        )
+        assert app.state.metrics.turns == 1
+
+        # Composer docks (Goal, Queue, Approval)
+        app.composer.set_goal(
+            MthGoalState(objective="Reach parity", active=True, round_count=2),
+            on_toggle_pause=lambda: None,
+            on_clear=lambda: None,
+        )
+        app.composer.set_queued_messages(
+            [MthQueuedMessage(id="q1", text="follow up")], on_remove=lambda _: None
+        )
+        panel = app.composer.show_approval("c2", "bash", command_detail="rm -rf /tmp/x")
+        panel.allow()
+        app.composer.clear_approval()
+
+        # Deliverables & Jobs & Session switching
+        app._handle_open_deliverable(
+            MthDeliverableItem(
+                file_path="a.py", added_lines=2, removed_lines=1, diff_text="+x"
+            )
+        )
+        app.update_jobs([MthJobItem(job_id="j9", command="echo 1", status="completed")])
+        app.sync_sessions()
+        app.session_drawer._handle_navigate("plugins")
+        assert nav_targets == ["plugins"]
+
+        # Timeline live tool resolution failure branch
+        turn = app.state.get_active_turn()
+        assert turn is not None
+        t2 = MthToolCallItem(call_id="c-fail", name="bash", args={"command": "false"})
+        app.timeline.add_tool_call(turn.turn_id, t2)
+        app.timeline.resolve_tool_call("c-fail", "boom", ToolExecutionStatus.FAILED)

@@ -12,10 +12,14 @@ from .state import (
     MthAttachment,
     MthCommandItem,
     MthContextOccupancy,
+    MthGoalState,
+    MthQueuedMessage,
     MthSessionStats,
+    MthTodoItem,
     format_tokens,
 )
 from .stats_pills import MthStatsPills
+from .tool_card import MthApprovalPanel
 
 
 class MthModelSelectDialog(ui.dialog):
@@ -218,7 +222,11 @@ class MthComposer(ui.column):
         self.reasoning_effort = "medium"
         self.permission_preset = permission_preset
         self.plan_mode = False
+        self.busy_send_mode = "queue"
         self.attachments: list[MthAttachment] = []
+        self.todos: list[MthTodoItem] = []
+        self.goal = MthGoalState()
+        self.queued_messages: list[MthQueuedMessage] = []
         self.context_occupancy = context_occupancy or MthContextOccupancy()
 
         self.classes(
@@ -228,9 +236,15 @@ class MthComposer(ui.column):
 
     def _build_ui(self, placeholder: str, metrics: MthSessionStats | None) -> None:
         with self:
-            # 1. Main Capsule Card (border hairline, rounded-2xl, elevated dark)
+            # 0. Composer-Context Docks (Todo Dock, Goal Bar, Queue Dock, Approval Takeover)
+            self.todo_dock = ui.column().classes("w-full gap-1 empty:hidden")
+            self.goal_bar = ui.column().classes("w-full gap-1 empty:hidden")
+            self.queue_dock = ui.column().classes("w-full gap-1 empty:hidden")
+            self.takeover_slot = ui.column().classes("w-full gap-1 empty:hidden")
+
+            # 1. Main Capsule Card (border hairline, rounded-3xl, elevated dark)
             self.card = ui.card().classes(
-                "w-full bg-[#12151e] border border-[#232736] p-3 rounded-2xl shadow-2xl flex flex-col gap-2 relative transition-all"
+                "w-full bg-[#12151e] border border-[#232736] p-3 rounded-[24px] shadow-2xl flex flex-col gap-2 relative transition-all"
             )
             with self.card:
                 # Attachments rail
@@ -630,3 +644,133 @@ class MthComposer(ui.column):
         return [
             cmd for cmd in self.slash_commands if cmd.lower().startswith(prefix_lower)
         ]
+
+    def set_busy_send_mode(self, mode: str) -> None:
+        """Set busy-Enter send mode ('queue' or 'steer')."""
+        self.busy_send_mode = "steer" if mode == "steer" else "queue"
+
+    def set_todos(self, todos: list[MthTodoItem]) -> None:
+        """Render the collapsible Todo Dock stacked above the composer."""
+        self.todos = list(todos)
+        self.todo_dock.clear()
+        if not self.todos:
+            return
+        completed = sum(1 for item in self.todos if item.status == "completed")
+        with self.todo_dock:
+            with ui.expansion(
+                f"Tasks ({completed}/{len(self.todos)})", icon="checklist"
+            ).classes(
+                "w-full bg-[#12151e] border border-[#232736] rounded-2xl text-xs text-slate-200 shadow-lg"
+            ):
+                with ui.column().classes("w-full gap-1 px-2 pb-2"):
+                    for item in self.todos:
+                        dot_cls = (
+                            "bg-emerald-400"
+                            if item.status == "completed"
+                            else (
+                                "bg-blue-400 animate-pulse"
+                                if item.status == "in_progress"
+                                else "bg-slate-600"
+                            )
+                        )
+                        text_cls = (
+                            "line-through text-slate-500"
+                            if item.status == "completed"
+                            else "text-slate-200"
+                        )
+                        with ui.row().classes("w-full items-center gap-2 py-0.5"):
+                            ui.element("div").classes(
+                                f"w-2 h-2 rounded-full {dot_cls} shrink-0"
+                            )
+                            ui.label(item.content).classes(f"text-xs {text_cls}")
+
+    def set_goal(
+        self,
+        goal: MthGoalState,
+        on_toggle_pause: Callable[[], Any] | None = None,
+        on_clear: Callable[[], Any] | None = None,
+    ) -> None:
+        """Render the Goal Bar stacked above the composer when a goal is active."""
+        self.goal = goal
+        self.goal_bar.clear()
+        if not goal.active or not goal.objective:
+            return
+        with self.goal_bar:
+            with ui.row().classes(
+                "w-full items-center justify-between bg-[#141824] border border-blue-500/30 rounded-2xl px-3 py-2 text-xs shadow-lg"
+            ):
+                with ui.row().classes("items-center gap-2 overflow-hidden flex-grow"):
+                    ui.icon("flag", size="16px").classes("text-blue-400 shrink-0")
+                    ui.label(goal.objective).classes(
+                        "text-slate-200 font-medium truncate"
+                    )
+                    if goal.round_count > 0:
+                        ui.badge(f"Round {goal.round_count}", color="blue-9").classes(
+                            "font-mono text-[10px]"
+                        )
+                with ui.row().classes("items-center gap-1 shrink-0"):
+                    if on_toggle_pause:
+                        ui.button(
+                            "Resume" if goal.paused else "Pause",
+                            on_click=on_toggle_pause,
+                        ).props("dense flat no-caps size=xs").classes("text-blue-400")
+                    if on_clear:
+                        ui.button(icon="close", on_click=on_clear).props(
+                            "dense flat round size=xs"
+                        ).classes("text-slate-400 hover:text-white")
+
+    def set_queued_messages(
+        self,
+        messages: list[MthQueuedMessage],
+        on_remove: Callable[[str], Any] | None = None,
+    ) -> None:
+        """Render the Queue Dock above the composer when messages are queued."""
+        self.queued_messages = list(messages)
+        self.queue_dock.clear()
+        if not self.queued_messages:
+            return
+        with self.queue_dock:
+            with ui.column().classes(
+                "w-full bg-[#12151e] border border-[#232736] rounded-2xl p-2.5 gap-1 shadow-lg"
+            ):
+                ui.label(f"Queued ({len(self.queued_messages)})").classes(
+                    "text-[10px] font-mono uppercase tracking-wider text-slate-400 px-1"
+                )
+                for msg in self.queued_messages:
+                    with ui.row().classes(
+                        "w-full items-center justify-between px-2 py-1 rounded-lg bg-[#161a26] text-xs"
+                    ):
+                        ui.label(msg.text).classes("text-slate-200 truncate flex-grow")
+                        if on_remove:
+                            ui.button(
+                                icon="close",
+                                on_click=lambda _, mid=msg.id: on_remove(mid),
+                            ).props("dense flat round size=xs").classes(
+                                "text-slate-400 hover:text-rose-400"
+                            )
+
+    def show_approval(
+        self,
+        call_id: str,
+        tool_name: str,
+        reason: str | None = None,
+        command_detail: str | None = None,
+        on_allow: Callable[[str], Any] | None = None,
+        on_reject: Callable[[str], Any] | None = None,
+    ) -> MthApprovalPanel:
+        """Display an approval takeover card above the composer."""
+        self.takeover_slot.clear()
+        with self.takeover_slot:
+            panel = MthApprovalPanel(
+                call_id=call_id,
+                tool_name=tool_name,
+                reason=reason,
+                command_detail=command_detail,
+                on_allow=on_allow,
+                on_reject=on_reject,
+            )
+        return panel
+
+    def clear_approval(self) -> None:
+        """Dismiss any active composer takeover card."""
+        self.takeover_slot.clear()

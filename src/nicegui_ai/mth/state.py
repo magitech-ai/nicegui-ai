@@ -87,6 +87,91 @@ class MthToolCallItem:
 
 
 @dataclass
+class MthDeliverableItem:
+    """Changed file or explicit deliverable card attached to a turn."""
+
+    file_path: str
+    description: str = ""
+    added_lines: int = 0
+    removed_lines: int = 0
+    diff_text: str = ""
+
+
+@dataclass
+class MthTodoItem:
+    """Task item displayed in the composer Todo Dock."""
+
+    id: str
+    content: str
+    status: str = "pending"  # pending, in_progress, completed
+    priority: str = "medium"
+
+
+@dataclass
+class MthGoalState:
+    """Active autonomous goal displayed in the composer Goal Bar."""
+
+    objective: str = ""
+    active: bool = False
+    paused: bool = False
+    round_count: int = 0
+
+
+@dataclass
+class MthQueuedMessage:
+    """Message queued or steered while the agent is busy."""
+
+    id: str
+    text: str
+    mode: str = "queue"  # queue, steer
+
+
+@dataclass
+class MthJobItem:
+    """Background job row displayed in the Session Panel and Inspector."""
+
+    job_id: str
+    command: str
+    status: str = "running"  # running, completed, failed, killed
+    elapsed_s: float = 0.0
+    output: str = ""
+
+
+@dataclass
+class MthSubagentItem:
+    """Child subagent entry displayed in the Session Panel."""
+
+    session_id: str
+    title: str
+    status: str = "running"  # running, completed, failed
+    tokens: int = 0
+    duration_s: float = 0.0
+
+
+@dataclass
+class MthSharedTaskItem:
+    """Shared agent-team task entry displayed in the Session Panel."""
+
+    task_id: str
+    title: str
+    status: str = "pending"  # in_progress, pending, completed
+    owner: str = ""
+    description: str = ""
+    blocked: bool = False
+
+
+@dataclass
+class MthTrajectoryEntry:
+    """Single event entry in the Trajectory ledger view."""
+
+    seq: int
+    kind: str
+    title: str
+    payload: dict[str, Any] = field(default_factory=dict)
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+@dataclass
 class MthTurnItem:
     """Discrete conversation turn consisting of user directive and agent execution."""
 
@@ -99,6 +184,7 @@ class MthTurnItem:
     is_deliberating: bool = False
     assistant_text: str = ""
     tool_calls: list[MthToolCallItem] = field(default_factory=list)
+    deliverables: list[MthDeliverableItem] = field(default_factory=list)
     tokens_used: int = 0
     uncached_input_tokens: int = 0
     cache_read_tokens: int = 0
@@ -108,6 +194,7 @@ class MthTurnItem:
     is_compacted: bool = False
     compaction_summary: str | None = None
     compaction_folded_count: int = 0
+    feedback: str | None = None  # "like", "dislike", None
 
 
 def format_clock_time(iso_str: str) -> str:
@@ -205,8 +292,11 @@ class MthSession:
     workspace: str = "default"
     pinned: bool = False
     archived: bool = False
-    status: str = "idle"  # idle, running
+    unread: bool = False
+    pending_interaction: str | None = None  # "Approval", "Plan review", "Answer"
+    status: str = "idle"  # idle, running, failed
     turns: list[MthTurnItem] = field(default_factory=list)
+    trajectory: list[MthTrajectoryEntry] = field(default_factory=list)
 
 
 class MthAppState:
@@ -233,8 +323,23 @@ class MthAppState:
         self.sidebar_collapsed: bool = False
         self.inspector_open: bool = False
         self.inspector_active_tab: str = "diff"
+        self.session_panel_open: bool = False
         self.active_diff: MthDiffItem | None = None
         self.workspace_root = workspace_root
+
+        # DSH-parity appearance, typography, and UX preferences
+        self.theme_mode: str = "dark"  # dark, light, system
+        self.text_font_size: int = 14
+        self.code_font_size: int = 12
+        self.terminal_font_size: int = 13
+        self.work_details_mode: str = "standard"  # compact, standard, detailed, verbose
+        self.busy_send_mode: str = "queue"  # queue, steer
+        self.performance_mode: str = "detailed"  # detailed, compact
+        self.coding_tools: bool = True
+        self.active_view: str = "chat"  # chat, trajectory
+        self.connection_status: str = (
+            "connected"  # connected, reconnecting, disconnected
+        )
 
         # Composer & execution mode states
         self.current_model = current_model
@@ -249,6 +354,14 @@ class MthAppState:
         self.plan_mode: bool = False
         self.attachments: list[MthAttachment] = []
         self.context_occupancy = MthContextOccupancy()
+
+        # Composer docks & Session Panel data
+        self.todos: list[MthTodoItem] = []
+        self.goal = MthGoalState()
+        self.queued_messages: list[MthQueuedMessage] = []
+        self.jobs: list[MthJobItem] = []
+        self.subagents: list[MthSubagentItem] = []
+        self.shared_tasks: list[MthSharedTaskItem] = []
 
     def set_model(self, model: str) -> None:
         """Set the active model."""
@@ -293,6 +406,11 @@ class MthAppState:
         self.inspector_open = not self.inspector_open
         return self.inspector_open
 
+    def toggle_session_panel(self) -> bool:
+        """Toggle right-gutter session panel open/close."""
+        self.session_panel_open = not self.session_panel_open
+        return self.session_panel_open
+
     def set_active_diff(self, diff: MthDiffItem) -> None:
         """Set the active diff item and open inspector on the diff tab."""
         self.active_diff = diff
@@ -300,11 +418,14 @@ class MthAppState:
         self.inspector_open = True
 
     def create_session(
-        self, title: str = "New Session", workspace: str = "default"
+        self,
+        title: str = "New Session",
+        workspace: str = "default",
+        session_id: str | None = None,
     ) -> MthSession:
         """Create and activate a new session."""
         session = MthSession(
-            id=str(uuid.uuid4())[:8],
+            id=session_id or str(uuid.uuid4())[:8],
             title=title,
             workspace=workspace,
         )
@@ -335,6 +456,14 @@ class MthAppState:
             sess.title = new_title.strip()
             sess.updated_at = datetime.now(UTC).isoformat()
 
+    def toggle_unread(self, session_id: str) -> bool:
+        """Toggle the unread state of a session."""
+        sess = self.get_session(session_id)
+        if sess:
+            sess.unread = not sess.unread
+            return sess.unread
+        return False
+
     def fork_session(self, session_id: str) -> MthSession | None:
         """Fork a session by duplicating its historical turns into a new active branch."""
         parent = self.get_session(session_id)
@@ -346,6 +475,7 @@ class MthAppState:
             workspace=parent.workspace,
             tokens_used=parent.tokens_used,
             turns=list(parent.turns),
+            trajectory=list(parent.trajectory),
         )
         self.sessions.insert(0, forked)
         self.active_session_id = forked.id

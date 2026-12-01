@@ -1,7 +1,7 @@
 """Magitech Harness (MTH) Desktop & Web UI components for NiceGUI."""
 
 from .adapter import MthStreamAdapter
-from .app import MthApp
+from .app import MthApp, MthSessionPanel
 from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
 from .composer import MthComposer, MthModelSelectDialog
 from .context_meter import MthContextBreakdownDialog, MthContextMeter
@@ -9,6 +9,7 @@ from .inspector_drawer import (
     MthDiffPreview,
     MthFileTree,
     MthInspectorDrawer,
+    MthJobsPanel,
     MthTerminalDock,
     generate_unified_diff,
 )
@@ -18,10 +19,18 @@ from .state import (
     MthAttachment,
     MthCommandItem,
     MthContextOccupancy,
+    MthDeliverableItem,
     MthDiffItem,
+    MthGoalState,
+    MthJobItem,
+    MthQueuedMessage,
     MthSession,
     MthSessionStats,
+    MthSharedTaskItem,
+    MthSubagentItem,
+    MthTodoItem,
     MthToolCallItem,
+    MthTrajectoryEntry,
     MthTurnItem,
     ToolExecutionStatus,
     format_clock_time,
@@ -29,13 +38,15 @@ from .state import (
     format_tokens,
 )
 from .stats_pills import MthStatsPills, format_duration
-from .theme import MTH_THEME_CSS, setup_mth_theme
+from .theme import MTH_THEME_CSS, apply_font_sizes, apply_theme_mode, setup_mth_theme
 from .timeline import (
     MthAssistantBubble,
     MthCompactionItem,
+    MthDeliverablesCard,
     MthReasoningRow,
     MthRunningTail,
     MthTimeline,
+    MthTrajectoryView,
     MthTurnNavigator,
     MthTurnUsageDialog,
     MthUserBubble,
@@ -69,29 +80,43 @@ __all__ = [
     "MthContextBreakdownDialog",
     "MthContextMeter",
     "MthContextOccupancy",
+    "MthDeliverableItem",
+    "MthDeliverablesCard",
     "MthDiffItem",
     "MthDiffPreview",
     "MthFileTree",
+    "MthGoalState",
     "MthInspectorDrawer",
+    "MthJobItem",
+    "MthJobsPanel",
     "MthModelSelectDialog",
+    "MthQueuedMessage",
     "MthReasoningRow",
     "MthRunningTail",
     "MthSession",
     "MthSessionDrawer",
+    "MthSessionPanel",
     "MthSessionRow",
     "MthSessionStats",
+    "MthSharedTaskItem",
     "MthStatsPills",
     "MthStreamAdapter",
+    "MthSubagentItem",
     "MthTerminalDock",
     "MthTimeline",
+    "MthTodoItem",
     "MthToolCard",
     "MthToolCallItem",
+    "MthTrajectoryEntry",
+    "MthTrajectoryView",
     "MthTurnItem",
     "MthTurnNavigator",
     "MthTurnUsageDialog",
     "MthUserBubble",
     "ReadToolCard",
     "ToolExecutionStatus",
+    "apply_font_sizes",
+    "apply_theme_mode",
     "clean_first_line",
     "create_tool_card",
     "format_clock_time",

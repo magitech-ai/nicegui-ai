@@ -44,18 +44,31 @@ class MthSessionRow(ui.row):
 
     def _build_ui(self) -> None:
         with self:
-            # 1. Left Cluster: State Dot / Pin icon + Title
+            # 1. Left Cluster: DSH State Precedence (Pending -> Running -> Unread -> Pinned -> Idle)
             with (
                 ui.row()
                 .classes("items-center gap-2 overflow-hidden flex-grow min-w-0")
                 .on("click", lambda _: self.on_select(self.session.id))
             ):
-                if self.session.pinned:
-                    ui.icon("push_pin", size="12px").classes("text-amber-400 shrink-0")
+                if self.session.pending_interaction:
+                    ui.element("div").classes(
+                        "w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"
+                    )
                 elif self.session.status == "running":
                     ui.element("div").classes(
                         "w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0"
                     )
+                elif self.session.unread:
+                    unread_cls = (
+                        "bg-rose-500"
+                        if self.session.status == "failed"
+                        else "bg-emerald-400"
+                    )
+                    ui.element("div").classes(
+                        f"w-2 h-2 rounded-full {unread_cls} shrink-0"
+                    )
+                elif self.session.pinned:
+                    ui.icon("push_pin", size="12px").classes("text-amber-400 shrink-0")
                 else:
                     dot_cls = (
                         "bg-blue-400"
@@ -72,16 +85,20 @@ class MthSessionRow(ui.row):
                 with title_lbl:
                     ui.tooltip(self.session.title).classes("text-xs")
 
-            # 2. Right Cluster: Relative Time / Tokens + Hover Actions
+            # 2. Right Cluster: Pending badge / Relative Time / Tokens + Hover Actions
             with ui.row().classes("items-center gap-1 shrink-0"):
-                # Resting info: relative time or token count
                 with ui.row().classes(
                     "items-center gap-1 group-hover:hidden text-[10px] text-slate-500 font-mono"
                 ):
-                    if self.session.tokens_used > 0:
-                        ui.label(f"{self.session.tokens_used:,} tok")
-                    rel_time = format_relative_time(self.session.updated_at)
-                    ui.label(rel_time)
+                    if self.session.pending_interaction:
+                        ui.badge(
+                            self.session.pending_interaction, color="amber-9"
+                        ).classes("text-[9px] font-mono")
+                    else:
+                        if self.session.tokens_used > 0:
+                            ui.label(f"{self.session.tokens_used:,} tok")
+                        rel_time = format_relative_time(self.session.updated_at)
+                        ui.label(rel_time)
 
                 # Hover action buttons: Pin quick toggle + Context Menu
                 with ui.row().classes("items-center gap-0.5 hidden group-hover:flex"):
@@ -223,6 +240,9 @@ class MthSessionDrawer(ui.element):
         on_delete_session: Callable[[str], Any] | None = None,
         on_toggle_collapsed: Callable[[bool], Any] | None = None,
         on_open_settings: Callable[[], Any] | None = None,
+        on_open_shortcuts: Callable[[], Any] | None = None,
+        on_navigate: Callable[[str], Any] | None = None,
+        connection_status: str = "connected",
     ) -> None:
         super().__init__("aside")
         self.sessions = sessions
@@ -238,6 +258,9 @@ class MthSessionDrawer(ui.element):
         self.on_delete_session = on_delete_session
         self.on_toggle_collapsed = on_toggle_collapsed
         self.on_open_settings = on_open_settings
+        self.on_open_shortcuts = on_open_shortcuts
+        self.on_navigate = on_navigate
+        self.connection_status = connection_status
 
         # View and filter state
         self.search_filter = ""
@@ -365,6 +388,26 @@ class MthSessionDrawer(ui.element):
                     "font-mono text-[9px] px-1 py-0.5 text-blue-200"
                 )
 
+            # 2b. Global Navigation Entries (Plugins, Liveshare)
+            if self.on_navigate is not None:
+                with ui.column().classes("w-full gap-0.5"):
+                    for nav_id, nav_label, nav_icon in (
+                        ("plugins", "Plugins", "extension"),
+                        ("liveshare", "Liveshare", "cast"),
+                    ):
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full h-8 items-center gap-2.5 px-2.5 rounded-lg cursor-pointer text-xs text-slate-300 hover:bg-[#141721] hover:text-white transition-colors"
+                            )
+                            .on(
+                                "click",
+                                lambda _, nid=nav_id: self._handle_navigate(nid),
+                            )
+                        ):
+                            ui.icon(nav_icon, size="16px").classes("text-slate-400")
+                            ui.label(nav_label).classes("font-medium")
+
             # 3. Workspace / Sessions Section Header
             with ui.row().classes(
                 "w-full items-center justify-between pt-1 border-t border-[#1c202e]"
@@ -461,22 +504,44 @@ class MthSessionDrawer(ui.element):
             )
             self._render_sessions()
 
-        # 6. Bottom Pinned Footer
+        # 6. Bottom Pinned Footer (Connection Status + Shortcuts + Settings)
         with ui.row().classes(
             "w-full items-center justify-between pt-2 border-t border-[#1c202e] px-1"
         ):
-            with ui.row().classes("items-center gap-1.5"):
-                ui.icon("account_circle", size="16px").classes("text-slate-400")
+            status_dot = (
+                "bg-emerald-400"
+                if self.connection_status == "connected"
+                else (
+                    "bg-amber-400 animate-pulse"
+                    if self.connection_status == "reconnecting"
+                    else "bg-rose-500"
+                )
+            )
+            with ui.row().classes("items-center gap-1.5 overflow-hidden"):
+                ui.element("div").classes(f"w-2 h-2 rounded-full {status_dot} shrink-0")
                 ui.label(self.active_workspace).classes(
-                    "text-xs font-mono text-slate-400 truncate max-w-[140px]"
+                    "text-xs font-mono text-slate-400 truncate max-w-[120px]"
                 )
 
-            ui.button(
-                icon="settings",
-                on_click=self._handle_settings,
-            ).props("dense flat round size=sm").classes(
-                "text-slate-400 hover:text-white"
-            )
+            with ui.row().classes("items-center gap-0.5 shrink-0"):
+                if self.on_open_shortcuts is not None:
+                    btn_keys = (
+                        ui.button(icon="keyboard", on_click=self._handle_shortcuts)
+                        .props("dense flat round size=sm")
+                        .classes("text-slate-400 hover:text-white")
+                    )
+                    with btn_keys:
+                        ui.tooltip("Keyboard shortcuts (Ctrl+/)").classes("text-xs")
+                btn_settings = (
+                    ui.button(
+                        icon="settings",
+                        on_click=self._handle_settings,
+                    )
+                    .props("dense flat round size=sm")
+                    .classes("text-slate-400 hover:text-white")
+                )
+                with btn_settings:
+                    ui.tooltip("Settings (Ctrl+,)").classes("text-xs")
 
     def _get_filtered_sessions(self) -> list[MthSession]:
         query = self.search_filter.lower().strip()
@@ -692,6 +757,14 @@ class MthSessionDrawer(ui.element):
     def _handle_settings(self) -> None:
         if self.on_open_settings:
             self.on_open_settings()
+
+    def _handle_shortcuts(self) -> None:
+        if self.on_open_shortcuts:
+            self.on_open_shortcuts()
+
+    def _handle_navigate(self, target: str) -> None:
+        if self.on_navigate:
+            self.on_navigate(target)
 
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail."""

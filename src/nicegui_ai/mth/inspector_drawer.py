@@ -1,4 +1,6 @@
-"""Right Inspector Drawer supporting Document/Diff Preview, Workspace Files, and Terminal."""
+"""Right Inspector Drawer supporting Document/Diff Preview, Workspace Files, Terminal, and Jobs."""
+
+from __future__ import annotations
 
 import difflib
 from collections.abc import Callable
@@ -7,15 +9,17 @@ from typing import Any
 
 from nicegui import core, ui
 
-from .state import MthDiffItem
+from .state import MthDiffItem, MthJobItem
 
 
 class MthDiffPreview(ui.column):
-    """Unified file diff and document code viewer."""
+    """Unified file diff and document code/Markdown viewer."""
 
     def __init__(self, diff_item: MthDiffItem | None = None) -> None:
         super().__init__()
         self.diff_item = diff_item
+        self.wrap_lines: bool = False
+        self.render_markdown: bool = False
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
 
@@ -30,13 +34,18 @@ class MthDiffPreview(ui.column):
                     ui.label("No file selected or modified yet.").classes(
                         "text-xs font-mono"
                     )
+                    ui.label(
+                        "Select a file in Workspace Files or click a changed file card."
+                    ).classes("text-[11px] text-slate-600 text-center max-w-[240px]")
                 return
 
-            # Header with path and line deltas
+            is_md = self.diff_item.file_path.lower().endswith(".md")
+
+            # Header with path, line deltas, wrap toggle, markdown toggle, copy
             with ui.row().classes(
-                "w-full items-center justify-between bg-[#161922] p-2 rounded-lg border border-[#232736] mb-3"
+                "w-full items-center justify-between bg-[#161922] p-2 rounded-xl border border-[#232736] mb-3"
             ):
-                with ui.row().classes("items-center gap-2 overflow-hidden"):
+                with ui.row().classes("items-center gap-2 overflow-hidden flex-grow"):
                     ui.icon("description", size="16px").classes(
                         "text-blue-400 shrink-0"
                     )
@@ -44,7 +53,7 @@ class MthDiffPreview(ui.column):
                         "font-mono text-xs text-slate-200 truncate"
                     )
 
-                with ui.row().classes("items-center gap-1.5 shrink-0"):
+                with ui.row().classes("items-center gap-1 shrink-0"):
                     if self.diff_item.added_lines > 0:
                         ui.badge(
                             f"+{self.diff_item.added_lines}", color="emerald-9"
@@ -53,12 +62,69 @@ class MthDiffPreview(ui.column):
                         ui.badge(
                             f"-{self.diff_item.removed_lines}", color="rose-9"
                         ).classes("font-mono text-[10px]")
+                    if is_md:
+                        ui.button(
+                            "Preview" if not self.render_markdown else "Source",
+                            on_click=self._toggle_markdown,
+                        ).props("dense flat no-caps size=xs").classes(
+                            "text-[11px] text-blue-400 hover:bg-[#1f2430] px-1.5 rounded"
+                        )
+                    ui.button(
+                        icon="wrap_text",
+                        on_click=self._toggle_wrap,
+                    ).props("dense flat round size=xs").classes(
+                        "text-blue-400"
+                        if self.wrap_lines
+                        else "text-slate-400 hover:text-white"
+                    ).tooltip("Toggle line wrap")
                     ui.button(
                         icon="content_copy",
                         on_click=self._copy_diff,
                     ).props("dense flat round size=xs").classes(
-                        "text-slate-400 hover:text-white ml-1"
-                    ).tooltip("Copy diff")
+                        "text-slate-400 hover:text-white"
+                    ).tooltip("Copy content")
+
+            if is_md and self.render_markdown:
+                ui.markdown(
+                    self.diff_item.new_content or self.diff_item.diff_text,
+                    extras=["fenced-code-blocks", "tables"],
+                ).classes(
+                    "w-full text-sm text-slate-200 bg-[#0b0d13] p-3 rounded-xl border border-[#1e2230]"
+                )
+                return
+
+            # Unified Diff / Source Lines Container with line numbers
+            lines = self.diff_item.diff_text.splitlines()
+            wrap_cls = (
+                "whitespace-pre-wrap break-all" if self.wrap_lines else "whitespace-pre"
+            )
+            with ui.column().classes(
+                "w-full font-mono text-xs bg-[#0b0d13] p-2 rounded-xl border border-[#1e2230] overflow-x-auto gap-0.5"
+            ):
+                for idx, line in enumerate(lines, start=1):
+                    if line.startswith("+") and not line.startswith("+++"):
+                        bg_cls = "bg-emerald-950/50 text-emerald-300"
+                    elif line.startswith("-") and not line.startswith("---"):
+                        bg_cls = "bg-rose-950/50 text-rose-300"
+                    elif line.startswith("@@"):
+                        bg_cls = "text-blue-400 font-semibold"
+                    else:
+                        bg_cls = "text-slate-300"
+                    with ui.row().classes(
+                        f"w-full items-start gap-2 px-1.5 py-0.5 {bg_cls} flex-nowrap"
+                    ):
+                        ui.label(str(idx)).classes(
+                            "text-[10px] text-slate-600 select-none w-7 text-right shrink-0"
+                        )
+                        ui.label(line).classes(f"flex-grow {wrap_cls}")
+
+    def _toggle_wrap(self) -> None:
+        self.wrap_lines = not self.wrap_lines
+        self._build_ui()
+
+    def _toggle_markdown(self) -> None:
+        self.render_markdown = not self.render_markdown
+        self._build_ui()
 
     def _copy_diff(self) -> None:
         """Copy diff text to clipboard."""
@@ -77,32 +143,15 @@ class MthDiffPreview(ui.column):
             except Exception:
                 pass
 
-            # Unified Diff Lines Container
-            lines = self.diff_item.diff_text.splitlines()
-            with ui.column().classes(
-                "w-full font-mono text-xs bg-[#0b0d13] p-2 rounded-lg border border-[#1e2230] overflow-x-auto gap-0.5"
-            ):
-                for line in lines:
-                    if line.startswith("+"):
-                        bg_cls = "bg-emerald-950/50 text-emerald-300"
-                    elif line.startswith("-"):
-                        bg_cls = "bg-rose-950/50 text-rose-300"
-                    elif line.startswith("@"):
-                        bg_cls = "text-blue-400 font-semibold"
-                    else:
-                        bg_cls = "text-slate-300"
-                    ui.label(line).classes(
-                        f"w-full px-2 py-0.5 whitespace-pre {bg_cls}"
-                    )
-
     def update_diff(self, diff_item: MthDiffItem) -> None:
         """Update displayed diff item and refresh view."""
         self.diff_item = diff_item
+        self.render_markdown = False
         self._build_ui()
 
 
 class MthFileTree(ui.column):
-    """Workspace filesystem explorer tree."""
+    """Workspace filesystem explorer tree with search filter and dotfile toggle."""
 
     def __init__(
         self,
@@ -112,6 +161,8 @@ class MthFileTree(ui.column):
         super().__init__()
         self.workspace_root = workspace_root
         self.on_file_select = on_file_select
+        self.show_dotfiles: bool = False
+        self.search_query: str = ""
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
 
@@ -121,22 +172,56 @@ class MthFileTree(ui.column):
             with ui.row().classes(
                 "w-full items-center justify-between pb-2 mb-2 border-b border-[#232736]"
             ):
-                with ui.row().classes("items-center gap-2"):
-                    ui.icon("folder_open", size="16px").classes("text-amber-400")
-                    ui.label(Path(self.workspace_root).resolve().name).classes(
-                        "font-mono text-xs text-slate-300 font-semibold"
+                with ui.row().classes("items-center gap-2 overflow-hidden"):
+                    ui.icon("folder_open", size="16px").classes(
+                        "text-amber-400 shrink-0"
                     )
-                ui.button(icon="refresh", on_click=self._build_ui).props(
-                    "dense flat round size=xs"
-                ).classes("text-slate-400")
+                    ui.label(Path(self.workspace_root).resolve().name).classes(
+                        "font-mono text-xs text-slate-300 font-semibold truncate"
+                    )
+                with ui.row().classes("items-center gap-0.5 shrink-0"):
+                    ui.button(
+                        icon="visibility" if self.show_dotfiles else "visibility_off",
+                        on_click=self._toggle_dotfiles,
+                    ).props("dense flat round size=xs").classes(
+                        "text-blue-400" if self.show_dotfiles else "text-slate-400"
+                    ).tooltip("Toggle dotfiles")
+                    ui.button(icon="refresh", on_click=self._build_ui).props(
+                        "dense flat round size=xs"
+                    ).classes("text-slate-400").tooltip("Refresh files")
 
+            # Search filter input
+            with ui.row().classes(
+                "w-full items-center gap-1.5 bg-[#11131a] border border-[#232736] rounded-lg px-2 py-0.5 mb-2"
+            ):
+                ui.icon("search", size="14px").classes("text-slate-500 shrink-0")
+                self.search_input = (
+                    ui.input(placeholder="Filter files...", value=self.search_query)
+                    .props("dense borderless")
+                    .classes("flex-grow text-xs font-mono text-slate-200")
+                    .on("input", self._handle_search)
+                )
+
+            self.tree_container = ui.column().classes("w-full gap-0.5")
+            self._render_tree()
+
+    def _toggle_dotfiles(self) -> None:
+        self.show_dotfiles = not self.show_dotfiles
+        self._build_ui()
+
+    def _handle_search(self, _e: Any) -> None:
+        self.search_query = (self.search_input.value or "").strip().lower()
+        self._render_tree()
+
+    def _render_tree(self) -> None:
+        self.tree_container.clear()
+        with self.tree_container:
             root_path = Path(self.workspace_root)
             if not root_path.exists():
                 ui.label(f"Path does not exist: {self.workspace_root}").classes(
                     "text-xs text-rose-400 font-mono"
                 )
                 return
-
             self._render_directory(root_path, depth=0)
 
     def _render_directory(self, dir_path: Path, depth: int) -> None:
@@ -150,27 +235,35 @@ class MthFileTree(ui.column):
             return
 
         for entry in entries:
-            # Skip hidden and cache folders
-            if entry.name.startswith(".") or entry.name in {
+            if entry.name in {
                 "__pycache__",
                 "node_modules",
                 "dist",
                 "build",
                 ".venv",
+                ".git",
             }:
+                continue
+            if not self.show_dotfiles and entry.name.startswith("."):
                 continue
 
             indent = f"ml-{depth * 3}" if depth > 0 else ""
             if entry.is_dir():
+                if self.search_query and self.search_query not in entry.name.lower():
+                    # Still recurse to find matching children
+                    self._render_directory(entry, depth + 1)
+                    continue
                 with ui.expansion(entry.name, icon="folder").classes(
                     f"w-full text-xs text-slate-300 {indent} py-0"
                 ):
                     self._render_directory(entry, depth + 1)
             else:
+                if self.search_query and self.search_query not in entry.name.lower():
+                    continue
                 with (
                     ui.row()
                     .classes(
-                        f"w-full items-center gap-2 py-1 px-2 rounded hover:bg-[#161922] cursor-pointer text-xs {indent}"
+                        f"w-full items-center gap-2 py-1 px-2 rounded-lg hover:bg-[#161922] cursor-pointer text-xs {indent}"
                     )
                     .on("click", lambda _, path=str(entry): self._handle_click(path))
                 ):
@@ -201,7 +294,7 @@ class MthTerminalDock(ui.column):
         with self:
             # Command log scroll area
             self.log_area = ui.scroll_area().classes(
-                "w-full flex-grow font-mono text-xs gap-2 p-2 bg-[#0d0f15] rounded-lg border border-[#1e2230]"
+                "w-full flex-grow font-mono text-xs gap-2 p-2 bg-[#0d0f15] rounded-xl border border-[#1e2230]"
             )
             with self.log_area:
                 self.log_container = ui.column().classes("w-full gap-2")
@@ -262,8 +355,110 @@ class MthTerminalDock(ui.column):
             self.on_run_command(cmd)
 
 
+class MthJobsPanel(ui.column):
+    """Background jobs monitor with two-press Stop/Confirm stop and inline output."""
+
+    def __init__(
+        self,
+        jobs: list[MthJobItem] | None = None,
+        on_kill_job: Callable[[str], Any] | None = None,
+        on_refresh: Callable[[], Any] | None = None,
+    ) -> None:
+        super().__init__()
+        self.jobs: list[MthJobItem] = list(jobs or [])
+        self.on_kill_job = on_kill_job
+        self.on_refresh = on_refresh
+        self._confirming_kill: set[str] = set()
+        self.classes("w-full flex-grow p-3 overflow-y-auto gap-2")
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        self.clear()
+        with self:
+            with ui.row().classes(
+                "w-full items-center justify-between pb-2 border-b border-[#232736]"
+            ):
+                ui.label("Background Jobs").classes(
+                    "font-mono text-xs font-semibold text-slate-300"
+                )
+                ui.button(icon="refresh", on_click=self._handle_refresh).props(
+                    "dense flat round size=xs"
+                ).classes("text-slate-400 hover:text-white").tooltip("Refresh jobs")
+
+            if not self.jobs:
+                with ui.column().classes(
+                    "w-full items-center justify-center py-8 text-slate-500 gap-1"
+                ):
+                    ui.icon("work_outline", size="28px").classes("text-slate-600")
+                    ui.label("No background jobs").classes("text-xs font-mono")
+                return
+
+            for job in self.jobs:
+                is_running = job.status == "running"
+                dot_cls = (
+                    "bg-blue-400 animate-pulse"
+                    if is_running
+                    else (
+                        "bg-emerald-400" if job.status == "completed" else "bg-rose-400"
+                    )
+                )
+                with ui.card().classes(
+                    "w-full bg-[#11131a] border border-[#232736] rounded-xl p-2.5 gap-1.5"
+                ):
+                    with ui.row().classes("w-full items-center justify-between"):
+                        with ui.row().classes(
+                            "items-center gap-2 overflow-hidden flex-grow"
+                        ):
+                            ui.element("div").classes(
+                                f"w-2 h-2 rounded-full {dot_cls} shrink-0"
+                            )
+                            ui.label(job.command or job.job_id).classes(
+                                "font-mono text-xs text-slate-200 truncate"
+                            )
+                        with ui.row().classes("items-center gap-1.5 shrink-0"):
+                            ui.label(f"{job.elapsed_s:.1f}s").classes(
+                                "font-mono text-[10px] text-slate-500"
+                            )
+                            if is_running:
+                                confirming = job.job_id in self._confirming_kill
+                                ui.button(
+                                    "Confirm stop" if confirming else "Stop",
+                                    on_click=lambda _, jid=job.job_id: (
+                                        self._handle_stop_click(jid)
+                                    ),
+                                    color="negative" if confirming else "warning",
+                                ).props("dense flat no-caps size=xs").classes(
+                                    "text-[10px] font-mono px-1.5 rounded"
+                                )
+                    if job.output:
+                        with ui.expansion("Output", icon="terminal").classes(
+                            "w-full text-[11px] text-slate-400"
+                        ):
+                            ui.code(job.output).classes(
+                                "w-full bg-[#090a0f] text-[11px] font-mono rounded"
+                            )
+
+    def _handle_stop_click(self, job_id: str) -> None:
+        if job_id not in self._confirming_kill:
+            self._confirming_kill.add(job_id)
+            self._build_ui()
+            return
+        self._confirming_kill.discard(job_id)
+        if self.on_kill_job:
+            self.on_kill_job(job_id)
+
+    def _handle_refresh(self) -> None:
+        if self.on_refresh:
+            self.on_refresh()
+
+    def set_jobs(self, jobs: list[MthJobItem]) -> None:
+        """Replace displayed jobs and refresh UI."""
+        self.jobs = list(jobs)
+        self._build_ui()
+
+
 class MthInspectorDrawer(ui.element):
-    """The 3-tab Right Inspector Track (Diff / File Explorer / Terminal)."""
+    """The 4-tab Right Inspector Track (Diff / File Explorer / Terminal / Jobs)."""
 
     def __init__(
         self,
@@ -272,6 +467,8 @@ class MthInspectorDrawer(ui.element):
         on_close: Callable[[], Any] | None = None,
         on_file_select: Callable[[str], Any] | None = None,
         on_run_command: Callable[[str], Any] | None = None,
+        on_kill_job: Callable[[str], Any] | None = None,
+        on_refresh_jobs: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__("aside")
         self.workspace_root = workspace_root
@@ -279,6 +476,8 @@ class MthInspectorDrawer(ui.element):
         self.on_close = on_close
         self.on_file_select = on_file_select
         self.on_run_command = on_run_command
+        self.on_kill_job = on_kill_job
+        self.on_refresh_jobs = on_refresh_jobs
         self.active_tab = "diff"
         self.is_fullscreen = False
 
@@ -302,7 +501,7 @@ class MthInspectorDrawer(ui.element):
                         )
                         .props("dense flat no-caps size=sm")
                         .classes(
-                            "font-mono text-xs text-blue-400 bg-[#1c202e] rounded px-2"
+                            "font-mono text-xs text-blue-400 bg-[#1c202e] rounded-lg px-2"
                         )
                     )
                     self.files_btn = (
@@ -313,7 +512,7 @@ class MthInspectorDrawer(ui.element):
                         )
                         .props("dense flat no-caps size=sm")
                         .classes(
-                            "font-mono text-xs text-slate-400 rounded px-2 hover:bg-[#161922]"
+                            "font-mono text-xs text-slate-400 rounded-lg px-2 hover:bg-[#161922]"
                         )
                     )
                     self.term_btn = (
@@ -324,7 +523,18 @@ class MthInspectorDrawer(ui.element):
                         )
                         .props("dense flat no-caps size=sm")
                         .classes(
-                            "font-mono text-xs text-slate-400 rounded px-2 hover:bg-[#161922]"
+                            "font-mono text-xs text-slate-400 rounded-lg px-2 hover:bg-[#161922]"
+                        )
+                    )
+                    self.jobs_btn = (
+                        ui.button(
+                            "Jobs",
+                            icon="work_outline",
+                            on_click=lambda: self.set_tab("jobs"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes(
+                            "font-mono text-xs text-slate-400 rounded-lg px-2 hover:bg-[#161922]"
                         )
                     )
 
@@ -352,11 +562,15 @@ class MthInspectorDrawer(ui.element):
                     on_file_select=self._handle_file_select,
                 )
                 self.terminal = MthTerminalDock(on_run_command=self.on_run_command)
+                self.jobs_panel = MthJobsPanel(
+                    on_kill_job=self.on_kill_job,
+                    on_refresh=self.on_refresh_jobs,
+                )
 
             self._update_tab_visibility()
 
     def set_tab(self, tab: str) -> None:
-        """Switch active inspector tab ('diff', 'files', 'terminal')."""
+        """Switch active inspector tab ('diff', 'files', 'terminal', 'jobs')."""
         self.active_tab = tab
         self._update_tab_visibility()
 
@@ -375,6 +589,7 @@ class MthInspectorDrawer(ui.element):
         self.diff_view.set_visibility(self.active_tab == "diff")
         self.file_tree.set_visibility(self.active_tab == "files")
         self.terminal.set_visibility(self.active_tab == "terminal")
+        self.jobs_panel.set_visibility(self.active_tab == "jobs")
 
         # Update tab button styles
         active_cls = "text-blue-400 bg-[#1c202e]"
@@ -388,6 +603,9 @@ class MthInspectorDrawer(ui.element):
         )
         self.term_btn.classes(
             replace=active_cls if self.active_tab == "terminal" else inactive_cls
+        )
+        self.jobs_btn.classes(
+            replace=active_cls if self.active_tab == "jobs" else inactive_cls
         )
 
     def show_diff(self, diff_item: MthDiffItem) -> None:
@@ -413,6 +631,10 @@ class MthInspectorDrawer(ui.element):
                     file_path=file_path, diff_text=f"Error reading file: {e}"
                 )
                 self.show_diff(diff)
+
+    def update_jobs(self, jobs: list[MthJobItem]) -> None:
+        """Update the Jobs tab with current background jobs."""
+        self.jobs_panel.set_jobs(jobs)
 
     def _handle_file_select(self, file_path: str) -> None:
         self.show_file(file_path)
