@@ -178,6 +178,10 @@ def test_mth_app_events_settings_docks_and_views() -> None:
         app.apply_settings(coding_tools=False)
         assert app.state.active_view == "chat"
 
+        # Empty session centers hero + composer; sending a turn anchors composer at bottom
+        assert app.timeline._is_centered_empty is True
+        assert "justify-center" in app.conversation_body.classes
+
         # Toggle Session Panel
         app.toggle_session_panel()
         assert app.state.session_panel_open is True
@@ -188,6 +192,8 @@ def test_mth_app_events_settings_docks_and_views() -> None:
             {"delta": "thinking..."},
             {"seq": 1, "type": "assistant/message", "payload": {}},
         )
+        assert app.timeline._is_centered_empty is False
+        assert "justify-between" in app.conversation_body.classes
         app.apply_ui_event(
             "tool-call",
             {"callId": "c1", "name": "todo_write"},
@@ -302,6 +308,11 @@ def test_mth_app_events_settings_docks_and_views() -> None:
             "Step 1",
             on_approve=lambda: None,
         )
+
+        # Creating a fresh empty session restores the centered hero + composer stage
+        app._handle_new_session("default")
+        assert app.timeline._is_centered_empty is True
+        assert "justify-center" in app.conversation_body.classes
 
 
 def test_magitech_brand_svgs() -> None:

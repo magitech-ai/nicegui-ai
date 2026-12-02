@@ -419,7 +419,10 @@ class MthApp(ui.element):
                     self.trajectory_view = MthTrajectoryView()
                     self.trajectory_view.set_visibility(False)
 
-                    with ui.column().classes("w-full mx-auto px-2 pb-2 z-10 shrink-0"):
+                    self.composer_wrapper = ui.column().classes(
+                        "w-full mx-auto z-10 shrink-0"
+                    )
+                    with self.composer_wrapper:
                         self.composer = MthComposer(
                             on_send=self._handle_send,
                             on_abort=self._handle_abort,
@@ -461,11 +464,20 @@ class MthApp(ui.element):
             self._sync_header_chrome()
 
     def _sync_header_chrome(self) -> None:
-        """Keep DSH empty-hero header ultra-clean while exposing conversation tabs on turns."""
+        """Keep DSH empty-hero centered above composer and anchor composer at bottom on turns."""
         active_sess = self.state.get_active_session()
         has_turns = bool(active_sess and active_sess.turns)
         self.header_left_cluster.set_visibility(has_turns)
         self.view_tabs_row.set_visibility(has_turns and self.state.coding_tools)
+        centered_hero = (not has_turns) and (self.state.active_view == "chat")
+        self.timeline.set_centered_empty_mode(centered_hero)
+        self.conversation_body.classes(
+            replace=(
+                "w-full flex-grow overflow-y-auto flex flex-col justify-center items-center min-w-0 pb-12"
+                if centered_hero
+                else "w-full flex-grow overflow-hidden flex flex-col justify-between min-w-0"
+            )
+        )
 
     def set_shell_view(
         self,
@@ -505,6 +517,7 @@ class MthApp(ui.element):
             if is_chat
             else "px-2 py-1 text-xs mth-tab-active"
         )
+        self._sync_header_chrome()
 
     def apply_settings(
         self,

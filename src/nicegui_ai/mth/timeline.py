@@ -807,6 +807,7 @@ class MthTimeline(ui.element):
         self._error_containers: dict[str, ui.column] = {}
         self.running_tail: MthRunningTail | None = None
         self._hero_container: ui.column | None = None
+        self._is_centered_empty: bool = True
 
         self._build_ui()
 
@@ -815,12 +816,17 @@ class MthTimeline(ui.element):
             self.navigator = MthTurnNavigator()
             self.navigator.set_visibility(False)
 
+            self.hero_stage = ui.column().classes(
+                "w-full max-w-[840px] mx-auto px-4 pb-2 gap-3"
+            )
+
             self.scroll_area = ui.scroll_area().classes("w-full h-full px-8 py-6")
             with self.scroll_area:
                 self.content_column = ui.column().classes(
                     "w-full max-w-3xl mx-auto gap-6 pb-20"
                 )
-                self._render_empty_hero()
+            self._render_empty_hero()
+            self.set_centered_empty_mode(True)
 
             self.to_bottom_btn = (
                 ui.button(icon="keyboard_arrow_down", on_click=self.scroll_to_bottom)
@@ -831,28 +837,37 @@ class MthTimeline(ui.element):
             )
             self.to_bottom_btn.set_visibility(False)
 
-    def _render_empty_hero(self) -> None:
-        """Render clean DSH-parity Hero + bare Magitech Spark mark + 2 selector pills."""
-        with self.content_column:
-            self._hero_container = ui.column().classes(
-                "w-full items-center justify-center py-20 gap-3 text-center"
+    def set_centered_empty_mode(self, centered: bool) -> None:
+        """Toggle compact centered hero stage (empty session) vs full-height chat stream."""
+        self._is_centered_empty = centered
+        self.hero_stage.set_visibility(centered)
+        self.scroll_area.set_visibility(not centered)
+        self.classes(
+            replace=(
+                "w-full flex-none flex flex-col items-center"
+                if centered
+                else "w-full flex-grow relative overflow-hidden flex flex-col"
             )
+        )
+
+    def _render_empty_hero(self) -> None:
+        """Render DSH-parity Hero + bare Spark mark + left-aligned selector pills above composer."""
+        self.hero_stage.clear()
+        with self.hero_stage:
+            self._hero_container = ui.column().classes("w-full gap-4")
             with self._hero_container:
-                ui.html(spark_mark_html(size=40))
-                with ui.row().classes("items-center justify-center gap-2"):
+                with ui.row().classes("w-full items-center justify-center gap-2.5"):
+                    ui.html(spark_mark_html(size=34))
                     ui.label("Into the Unknown").classes(
                         "text-2xl font-semibold mth-ink-primary tracking-tight"
                     )
                     ui.label("Preview").classes(
                         "text-[11px] font-medium px-2 py-0.5 rounded-full mth-recessed mth-ink-accent"
                     )
-                ui.label("Select a workspace and operating mode to begin.").classes(
-                    "text-xs mth-ink-secondary"
-                )
 
-                # 2 Centered Selector Pills (Workspace + 4-Mode Dropdown) — NO starter chips
+                # 2 Selector Pills aligned with the composer left edge — NO starter chips
                 with ui.row().classes(
-                    "items-center justify-center gap-2 pt-2 flex-wrap"
+                    "w-full items-center justify-start gap-2 flex-wrap"
                 ):
                     with (
                         ui.button()
@@ -944,8 +959,10 @@ class MthTimeline(ui.element):
             self.on_starter_prompt(prompt)
 
     def _hide_hero(self) -> None:
-        if self._hero_container is not None:
-            self._hero_container.set_visibility(False)
+        self.hero_stage.clear()
+        self._hero_container = None
+        if self._is_centered_empty:
+            self.set_centered_empty_mode(False)
 
     def scroll_to_bottom(self) -> None:
         """Smoothly scroll to the bottom of the timeline."""
@@ -974,6 +991,7 @@ class MthTimeline(ui.element):
     def render_session(self, session: MthSession | None) -> None:
         """Clear and render all turns of the given session (or empty hero)."""
         self.content_column.clear()
+        self.hero_stage.clear()
         self.navigator.reset()
         self.rendered_turns.clear()
         self._turn_containers.clear()
@@ -991,7 +1009,9 @@ class MthTimeline(ui.element):
             self.navigator.set_visibility(False)
             self.to_bottom_btn.set_visibility(False)
             self._render_empty_hero()
+            self.set_centered_empty_mode(True)
             return
+        self.set_centered_empty_mode(False)
         for turn in session.turns:
             self.render_turn(turn)
 
