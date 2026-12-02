@@ -269,6 +269,7 @@ class MthSessionDrawer(ui.element):
         )
 
     def _build_ui(self) -> None:
+        self._nav_rows: dict[str, Any] = {}
         self.clear()
         with self:
             if self.collapsed:
@@ -392,7 +393,7 @@ class MthSessionDrawer(ui.element):
                             if is_curr
                             else "mth-ink-secondary mth-row-hover border border-transparent"
                         )
-                        with (
+                        nav_row = (
                             ui.row()
                             .classes(
                                 f"w-full h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs {nav_cls}"
@@ -401,14 +402,18 @@ class MthSessionDrawer(ui.element):
                                 "click",
                                 lambda _, nid=nav_id: self._handle_navigate(nid),
                             )
-                        ):
+                        )
+                        self._nav_rows[nav_id] = nav_row
+                        with nav_row:
                             ui.icon(nav_icon, size="16px")
                             ui.label(nav_label).classes("font-medium")
 
                     # More dropdown (Liveshare, Shortcuts, Settings)
-                    with ui.row().classes(
+                    more_row = ui.row().classes(
                         f"w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs {'mth-row-selected mth-ink-primary border' if self.active_view == 'liveshare' else 'mth-ink-secondary mth-row-hover border border-transparent'}"
-                    ):
+                    )
+                    self._nav_rows["liveshare"] = more_row
+                    with more_row:
                         with ui.row().classes("items-center gap-2.5"):
                             ui.icon("more_horiz", size="16px")
                             ui.label("More").classes("font-medium")
@@ -925,9 +930,21 @@ class MthSessionDrawer(ui.element):
             self.on_theme_change(mode)
 
     def set_active_view(self, view: str) -> None:
-        """Update the highlighted sidebar navigation item."""
+        """Update the highlighted sidebar navigation item in-place without destroying slots."""
         self.active_view = view
-        self._build_ui()
+        for nav_id, row in self._nav_rows.items():
+            is_curr = view == nav_id
+            state_cls = (
+                "mth-row-selected mth-ink-primary border"
+                if is_curr
+                else "mth-ink-secondary mth-row-hover border border-transparent"
+            )
+            layout_cls = (
+                "w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs"
+                if nav_id == "liveshare"
+                else "w-full h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs"
+            )
+            row.classes(replace=f"{layout_cls} {state_cls}")
 
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail."""
