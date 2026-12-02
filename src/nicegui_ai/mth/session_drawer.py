@@ -933,18 +933,16 @@ class MthSessionDrawer(ui.element):
         """Update the highlighted sidebar navigation item in-place without destroying slots."""
         self.active_view = view
         for nav_id, row in self._nav_rows.items():
-            is_curr = view == nav_id
-            state_cls = (
-                "mth-row-selected mth-ink-primary border"
-                if is_curr
-                else "mth-ink-secondary mth-row-hover border border-transparent"
-            )
-            layout_cls = (
-                "w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs"
-                if nav_id == "liveshare"
-                else "w-full h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs"
-            )
-            row.classes(replace=f"{layout_cls} {state_cls}")
+            if view == nav_id:
+                row.classes(
+                    remove="mth-ink-secondary mth-row-hover border-transparent",
+                    add="mth-row-selected mth-ink-primary",
+                )
+            else:
+                row.classes(
+                    remove="mth-row-selected mth-ink-primary",
+                    add="mth-ink-secondary mth-row-hover border-transparent",
+                )
 
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail."""
