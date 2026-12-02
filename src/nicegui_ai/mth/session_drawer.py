@@ -1,15 +1,19 @@
-"""Persistent, fully featured Left Sidebar component matching reference visual and functional design."""
+"""DSH-parity Left Sidebar (100vh) & Directory-Browser Workspace/Session Navigation."""
+
+from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
 
+from .brand import spark_lockup_html, spark_mark_html
 from .state import MthSession, format_relative_time
 
 
 class MthSessionRow(ui.row):
-    """Single interactive session item row with status dot, relative time, pin, and context actions."""
+    """Single interactive session row with DSH state precedence and hover actions."""
 
     def __init__(
         self,
@@ -32,109 +36,109 @@ class MthSessionRow(ui.row):
         self.on_archive = on_archive
         self.on_delete = on_delete
 
-        active_cls = (
-            "bg-[#1c202e] text-white border border-[#2c3345]"
+        row_cls = (
+            "mth-row-selected mth-ink-primary border"
             if is_active
-            else "text-slate-400 hover:bg-[#141721] hover:text-slate-200 border border-transparent"
+            else "mth-ink-secondary mth-row-hover border border-transparent"
         )
         self.classes(
-            f"group w-full items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer text-xs font-sans {active_cls} transition-all duration-100"
+            f"group w-full min-w-0 max-w-full flex-nowrap overflow-hidden items-center justify-between px-2 py-1.5 rounded-xl cursor-pointer text-xs {row_cls} transition-colors"
         )
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
-            # 1. Left Cluster: State Dot / Pin icon + Title
+            # 1. Left Cluster: DSH precedence (Pending -> Running -> Unread -> Pinned; NO idle dot)
             with (
                 ui.row()
-                .classes("items-center gap-2 overflow-hidden flex-grow min-w-0")
+                .classes(
+                    "items-center gap-2 overflow-hidden flex-grow min-w-0 flex-nowrap"
+                )
                 .on("click", lambda _: self.on_select(self.session.id))
             ):
-                if self.session.pinned:
-                    ui.icon("push_pin", size="12px").classes("text-amber-400 shrink-0")
+                if self.session.pending_interaction:
+                    ui.element("div").classes(
+                        "w-2 h-2 rounded-full animate-pulse shrink-0"
+                    ).style("background: var(--mg-status-warn-fg);")
                 elif self.session.status == "running":
                     ui.element("div").classes(
-                        "w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0"
+                        "w-2 h-2 rounded-full animate-pulse shrink-0"
+                    ).style("background: var(--mg-accent-primary);")
+                elif self.session.unread:
+                    dot_bg = (
+                        "var(--mg-status-danger-fg)"
+                        if self.session.status == "failed"
+                        else "var(--mg-status-pass-fg)"
                     )
-                else:
-                    dot_cls = (
-                        "bg-blue-400"
-                        if self.is_active
-                        else "bg-slate-600 group-hover:bg-slate-400"
+                    ui.element("div").classes("w-2 h-2 rounded-full shrink-0").style(
+                        f"background: {dot_bg};"
                     )
-                    ui.element("div").classes(
-                        f"w-1.5 h-1.5 rounded-full {dot_cls} shrink-0"
+                elif self.session.pinned:
+                    ui.icon("push_pin", size="12px").classes("shrink-0").style(
+                        "color: var(--mg-accent-solar);"
                     )
 
                 title_lbl = ui.label(self.session.title).classes(
-                    "truncate font-medium flex-grow"
+                    "truncate font-medium flex-grow mth-ink-primary"
+                    if self.is_active
+                    else "truncate font-medium flex-grow"
                 )
                 with title_lbl:
                     ui.tooltip(self.session.title).classes("text-xs")
 
-            # 2. Right Cluster: Relative Time / Tokens + Hover Actions
-            with ui.row().classes("items-center gap-1 shrink-0"):
-                # Resting info: relative time or token count
+            # 2. Right Cluster: Status badge / Relative time + Hover action menu
+            with ui.row().classes("items-center gap-1 shrink-0 flex-nowrap"):
                 with ui.row().classes(
-                    "items-center gap-1 group-hover:hidden text-[10px] text-slate-500 font-mono"
+                    "items-center gap-1 group-hover:hidden text-[11px] mth-ink-muted mth-font-mono"
                 ):
-                    if self.session.tokens_used > 0:
-                        ui.label(f"{self.session.tokens_used:,} tok")
-                    rel_time = format_relative_time(self.session.updated_at)
-                    ui.label(rel_time)
+                    if self.session.pending_interaction:
+                        ui.label(self.session.pending_interaction).classes(
+                            "text-[10px] mth-font-mono px-1.5 py-0.5 rounded mth-ink-warn mth-recessed"
+                        )
+                    else:
+                        ui.label(format_relative_time(self.session.updated_at))
 
-                # Hover action buttons: Pin quick toggle + Context Menu
-                with ui.row().classes("items-center gap-0.5 hidden group-hover:flex"):
-                    # Pin toggle
-                    pin_icon = "push_pin" if not self.session.pinned else "remove"
+                with ui.row().classes(
+                    "items-center gap-0.5 hidden group-hover:flex flex-nowrap"
+                ):
+                    pin_icon = "push_pin" if not self.session.pinned else "keep_off"
                     ui.button(
                         icon=pin_icon,
                         on_click=lambda _: self._handle_pin(),
                     ).props("dense flat round size=xs").classes(
-                        "text-slate-400 hover:text-amber-400"
+                        "mth-ink-secondary hover:mth-ink-primary"
                     )
 
-                    # Context Menu button
                     with (
                         ui.button(icon="more_horiz")
                         .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
+                        .classes("mth-ink-secondary hover:mth-ink-primary")
                     ):
                         with ui.menu().classes(
-                            "bg-[#11131a] border border-[#232736] text-xs text-slate-300 p-1 rounded-lg shadow-xl"
+                            "mth-menu-surface text-xs p-1 min-w-[150px]"
                         ):
-                            # Pin / Unpin
                             ui.menu_item(
                                 "Unpin" if self.session.pinned else "Pin",
                                 on_click=self._handle_pin,
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-3")
-
-                            # Rename
+                            ).classes("mth-row-hover text-xs py-1.5 px-3 rounded-lg")
                             ui.menu_item(
                                 "Rename",
                                 on_click=self._show_rename_dialog,
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-3")
-
-                            # Fork
+                            ).classes("mth-row-hover text-xs py-1.5 px-3 rounded-lg")
                             ui.menu_item(
                                 "Fork Branch",
                                 on_click=self._handle_fork,
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-3")
-
-                            # Archive / Unarchive
+                            ).classes("mth-row-hover text-xs py-1.5 px-3 rounded-lg")
                             ui.menu_item(
                                 "Unarchive" if self.session.archived else "Archive",
                                 on_click=self._handle_archive,
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-3")
-
-                            ui.separator().classes("bg-[#232736] my-1")
-
-                            # Delete
+                            ).classes("mth-row-hover text-xs py-1.5 px-3 rounded-lg")
+                            ui.separator().classes("my-1 opacity-30")
                             ui.menu_item(
                                 "Delete",
                                 on_click=self._show_delete_dialog,
                             ).classes(
-                                "hover:bg-rose-950/60 text-rose-400 text-xs py-1 px-3"
+                                "mth-row-hover mth-ink-danger text-xs py-1.5 px-3 rounded-lg"
                             )
 
     def _handle_pin(self) -> None:
@@ -152,15 +156,13 @@ class MthSessionRow(ui.row):
     def _show_rename_dialog(self) -> None:
         with (
             ui.dialog() as dialog,
-            ui.card().classes(
-                "bg-[#11131a] border border-[#232736] text-slate-200 p-4 min-w-[320px] rounded-xl"
-            ),
+            ui.card().classes("mth-elevated p-4 min-w-[340px] rounded-2xl gap-3"),
         ):
-            ui.label("Rename Session").classes("font-semibold text-sm text-white mb-2")
+            ui.label("Rename Session").classes("font-semibold text-sm mth-ink-primary")
             inp = (
                 ui.input(value=self.session.title)
-                .props("dense autofocus")
-                .classes("w-full text-xs font-mono text-white mb-3")
+                .props("dense outlined autofocus")
+                .classes("w-full text-xs mth-ink-primary")
             )
 
             def _submit() -> None:
@@ -172,23 +174,21 @@ class MthSessionRow(ui.row):
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dialog.close).props(
                     "dense flat no-caps size=sm"
-                ).classes("text-slate-400")
+                ).classes("mth-ink-secondary")
                 ui.button("Save", on_click=_submit).props(
-                    "dense unelevated color=primary no-caps size=sm"
-                )
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-accent px-4")
         dialog.open()
 
     def _show_delete_dialog(self) -> None:
         with (
             ui.dialog() as dialog,
-            ui.card().classes(
-                "bg-[#11131a] border border-[#232736] text-slate-200 p-4 min-w-[300px] rounded-xl"
-            ),
+            ui.card().classes("mth-elevated p-4 min-w-[320px] rounded-2xl gap-2"),
         ):
-            ui.label("Delete Session").classes("font-semibold text-sm text-white mb-1")
+            ui.label("Delete Session").classes("font-semibold text-sm mth-ink-primary")
             ui.label(
                 f"Permanently delete '{self.session.title}'? This action cannot be undone."
-            ).classes("text-xs text-slate-400 mb-3")
+            ).classes("text-xs mth-ink-secondary mb-2")
 
             def _confirm() -> None:
                 if self.on_delete:
@@ -198,15 +198,17 @@ class MthSessionRow(ui.row):
             with ui.row().classes("w-full justify-end gap-2"):
                 ui.button("Cancel", on_click=dialog.close).props(
                     "dense flat no-caps size=sm"
-                ).classes("text-slate-400")
+                ).classes("mth-ink-secondary")
                 ui.button("Delete", on_click=_confirm).props(
-                    "dense unelevated color=negative no-caps size=sm"
-                )
+                    "dense unelevated no-caps size=sm"
+                ).style(
+                    "background: var(--mg-status-danger-fg); color: var(--mg-surface-canvas); border-radius: 10px;"
+                ).classes("px-4 font-semibold")
         dialog.open()
 
 
 class MthSessionDrawer(ui.element):
-    """The 1:1 Left Sidebar Shell & Session Browser for Magitech Harness."""
+    """Full-height (100vh) Left Sidebar matching DSH structure + Magitech brand."""
 
     def __init__(
         self,
@@ -214,6 +216,7 @@ class MthSessionDrawer(ui.element):
         active_session_id: str | None = None,
         collapsed: bool = False,
         active_workspace: str = "default",
+        active_view: str = "conversation",
         on_select_session: Callable[[str], Any] | None = None,
         on_new_session: Callable[[str], Any] | None = None,
         on_pin_session: Callable[[str], Any] | None = None,
@@ -223,12 +226,17 @@ class MthSessionDrawer(ui.element):
         on_delete_session: Callable[[str], Any] | None = None,
         on_toggle_collapsed: Callable[[bool], Any] | None = None,
         on_open_settings: Callable[[], Any] | None = None,
+        on_open_shortcuts: Callable[[], Any] | None = None,
+        on_navigate: Callable[[str], Any] | None = None,
+        on_theme_change: Callable[[str], Any] | None = None,
+        connection_status: str = "connected",
     ) -> None:
         super().__init__("aside")
         self.sessions = sessions
         self.active_session_id = active_session_id
         self.collapsed = collapsed
         self.active_workspace = active_workspace
+        self.active_view = active_view
         self.on_select_session = on_select_session
         self.on_new_session = on_new_session
         self.on_pin_session = on_pin_session
@@ -238,12 +246,16 @@ class MthSessionDrawer(ui.element):
         self.on_delete_session = on_delete_session
         self.on_toggle_collapsed = on_toggle_collapsed
         self.on_open_settings = on_open_settings
+        self.on_open_shortcuts = on_open_shortcuts
+        self.on_navigate = on_navigate
+        self.on_theme_change = on_theme_change
+        self.connection_status = connection_status
 
-        # View and filter state
+        # View and filter state (DSH 3-section View Options parity)
         self.search_filter = ""
-        self.group_by: str = "workspace"  # "workspace", "flat"
-        self.order_by: str = "updated"  # "updated", "manual"
-        self.filter_archived: str = "hide"  # "hide", "show", "only"
+        self.group_by: str = "workspace"  # "workspace" | "tree" | "flat"
+        self.order_by: str = "updated"  # "updated" | "manual"
+        self.filter_archived: str = "hide"  # "hide" | "show" | "only"
         self.show_search_input: bool = False
         self.collapsed_folders: set[str] = set()
 
@@ -253,10 +265,11 @@ class MthSessionDrawer(ui.element):
     def _update_classes(self) -> None:
         width_cls = "w-14 p-2 items-center" if self.collapsed else "w-[280px] p-3"
         self.classes(
-            replace=f"{width_cls} h-full bg-[#090a0f] border-r border-[#232736] flex flex-col justify-between shrink-0 transition-all duration-150 overflow-hidden select-none"
+            replace=f"{width_cls} h-screen h-full mth-sidebar border-r mth-border-seam flex flex-col justify-between shrink-0 transition-all duration-150 overflow-hidden select-none"
         )
 
     def _build_ui(self) -> None:
+        self._nav_rows: dict[str, Any] = {}
         self.clear()
         with self:
             if self.collapsed:
@@ -265,230 +278,358 @@ class MthSessionDrawer(ui.element):
                 self._build_expanded_drawer()
 
     def _build_collapsed_rail(self) -> None:
-        """Render 56px Rail Mode (brand mark, new session, search, session dots, footer settings)."""
-        with ui.column().classes("w-full items-center gap-3"):
-            # Brand mark / Expand toggle at top
-            btn_expand = (
-                ui.button(icon="menu", on_click=self.toggle)
+        """Render 56px Rail Mode with bare Spark mark, New Session, Search, Nav & Footer."""
+        with ui.column().classes(
+            "w-full items-center gap-2.5 flex-grow overflow-hidden"
+        ):
+            with (
+                ui.button(on_click=self.toggle)
                 .props("dense flat round size=sm")
-                .classes("text-slate-400 hover:text-white w-9 h-9")
-            )
-            with btn_expand:
-                ui.tooltip("Expand sidebar (Ctrl+B)").classes("text-xs")
+                .classes(
+                    "w-9 h-9 flex items-center justify-center mth-row-hover rounded-xl"
+                )
+                .tooltip("Expand sidebar (Ctrl+B)")
+            ):
+                ui.html(spark_mark_html(size=22))
 
-            # Primary Action: New Chat Button
-            btn_new = (
-                ui.button(icon="add", on_click=self.create_new, color="primary")
-                .props("dense round unelevated size=sm")
-                .classes("w-8 h-8 shadow-md")
-            )
-            with btn_new:
-                ui.tooltip("New Chat (Ctrl+N)").classes("text-xs")
+            ui.button(icon="add", on_click=self.create_new).props(
+                "dense flat round size=sm"
+            ).classes("w-9 h-9 mth-btn-neutral").tooltip("New Session (Ctrl+N)")
 
-            # Search shortcut: Clicking expands and opens search
-            btn_search = (
-                ui.button(icon="search", on_click=self._handle_rail_search)
-                .props("dense flat round size=sm")
-                .classes("text-slate-400 hover:text-white")
+            ui.button(icon="search", on_click=self._handle_rail_search).props(
+                "dense flat round size=sm"
+            ).classes("w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl").tooltip(
+                "Search sessions"
             )
-            with btn_search:
-                ui.tooltip("Search sessions").classes("text-xs")
 
-            # Session quick switcher dot rail
+            if self.on_navigate is not None:
+                ui.button(
+                    icon="extension",
+                    on_click=lambda: self._handle_navigate("plugins"),
+                ).props("dense flat round size=sm").classes(
+                    "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
+                ).tooltip("Plugins")
+                ui.button(
+                    icon="schedule",
+                    on_click=lambda: self._handle_navigate("automations"),
+                ).props("dense flat round size=sm").classes(
+                    "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
+                ).tooltip("Automations")
+
             with ui.column().classes(
-                "w-full items-center gap-1.5 pt-2 border-t border-[#232736] overflow-y-auto max-h-[60vh]"
+                "w-full items-center gap-1.5 pt-2 border-t mth-border-seam overflow-y-auto flex-grow"
             ):
                 for s in self.sessions:
                     is_active = s.id == self.active_session_id
-                    dot_color = (
-                        "bg-amber-400"
-                        if s.pinned
-                        else (
-                            "bg-blue-500"
-                            if is_active
-                            else "bg-slate-600 hover:bg-slate-400"
-                        )
-                    )
+                    if s.pinned:
+                        dot_bg = "var(--mg-accent-solar)"
+                    elif is_active:
+                        dot_bg = "var(--mg-accent-primary)"
+                    else:
+                        dot_bg = "var(--mg-border-interactive)"
                     dot_btn = (
                         ui.button(on_click=lambda _, sid=s.id: self.select(sid))
                         .props("dense flat round size=xs")
                         .classes(
-                            f"w-7 h-7 rounded-lg {'bg-[#1c202e]' if is_active else ''} flex items-center justify-center transition-colors"
+                            f"w-8 h-8 rounded-xl {'mth-row-selected border' if is_active else 'mth-row-hover'} flex items-center justify-center"
                         )
                     )
                     with dot_btn:
-                        ui.element("div").classes(f"w-2 h-2 rounded-full {dot_color}")
+                        ui.element("div").classes("w-2 h-2 rounded-full").style(
+                            f"background: {dot_bg};"
+                        )
                         ui.tooltip(f"{s.title} ({s.workspace})").classes("text-xs")
 
-        # Bottom foot area
-        with ui.column().classes("w-full items-center pb-2"):
-            settings_btn = (
-                ui.button(icon="settings", on_click=self._handle_settings)
-                .props("dense flat round size=sm")
-                .classes("text-slate-500 hover:text-slate-300")
+        with ui.column().classes("w-full items-center pt-2 border-t mth-border-seam"):
+            ui.button(icon="settings", on_click=self._handle_settings).props(
+                "dense flat round size=sm"
+            ).classes("w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl").tooltip(
+                "Settings (Ctrl+,)"
             )
-            with settings_btn:
-                ui.tooltip("Settings").classes("text-xs")
 
     def _build_expanded_drawer(self) -> None:
-        """Render Expanded Drawer (Brand row, New Chat pill, Workspace browser, Footer)."""
-        with ui.column().classes("w-full gap-2.5 flex-grow overflow-hidden"):
-            # 1. Top Logo & Brand Row
-            with ui.row().classes("w-full items-center justify-between pb-1"):
-                with ui.row().classes("items-center gap-2 overflow-hidden"):
-                    ui.icon("terminal", size="18px").classes("text-[#3b82f6] shrink-0")
-                    ui.label("Magitech Harness").classes(
-                        "font-semibold text-xs tracking-wide text-white truncate"
-                    )
+        """Render 280px DSH-parity Left Sidebar with Magitech lockup, nav, workspaces, footer."""
+        with ui.column().classes("w-full gap-2 flex-grow overflow-hidden"):
+            # 1. Top Lockup & Sidebar Collapse Button
+            with ui.row().classes("w-full items-center justify-between px-1 py-0.5"):
+                with (
+                    ui.row()
+                    .classes("items-center cursor-pointer")
+                    .on("click", lambda _: self._handle_navigate("conversation"))
+                ):
+                    ui.html(spark_lockup_html(mark_size=20, wordmark_height=16))
 
-                # Collapse button
                 btn_collapse = (
                     ui.button(icon="chevron_left", on_click=self.toggle)
                     .props("dense flat round size=sm")
-                    .classes("text-slate-400 hover:text-white shrink-0")
+                    .classes("mth-ink-secondary mth-row-hover shrink-0")
                 )
                 with btn_collapse:
                     ui.tooltip("Collapse sidebar (Ctrl+B)").classes("text-xs")
 
-            # 2. Primary New Chat Button (Pill with shortcut badge)
+            # 2. Neutral + New Session CTA (DSH parity)
             with (
                 ui.button(on_click=self.create_new)
-                .props("dense unelevated color=primary no-caps")
+                .props("dense flat no-caps")
                 .classes(
-                    "w-full h-8 px-3 rounded-lg flex items-center justify-between text-xs font-medium shadow-md hover:brightness-110 transition-all"
+                    "w-full h-9 px-3 mth-btn-neutral mth-btn-spread text-xs font-medium"
                 )
             ):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("add", size="16px").classes("text-white")
-                    ui.label("New Chat").classes("font-semibold text-white")
-                ui.badge("Ctrl+N", color="blue-10").classes(
-                    "font-mono text-[9px] px-1 py-0.5 text-blue-200"
-                )
+                    ui.icon("add", size="16px").classes("mth-ink-primary")
+                    ui.label("New Session").classes("font-medium mth-ink-primary")
+                ui.label("Ctrl+N").classes("mth-font-mono text-[10px] mth-ink-muted")
 
-            # 3. Workspace / Sessions Section Header
+            # 3. Primary Nav Entries: Plugins, Automation tasks, ... More
+            if self.on_navigate is not None:
+                with ui.column().classes("w-full gap-0.5"):
+                    for nav_id, nav_label, nav_icon in (
+                        ("plugins", "Plugins", "extension"),
+                        ("automations", "Automations", "schedule"),
+                    ):
+                        is_curr = self.active_view == nav_id
+                        nav_cls = (
+                            "mth-row-selected mth-ink-primary border"
+                            if is_curr
+                            else "mth-ink-secondary mth-row-hover border border-transparent"
+                        )
+                        nav_row = (
+                            ui.row()
+                            .classes(
+                                f"w-full h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs {nav_cls}"
+                            )
+                            .on(
+                                "click",
+                                lambda _, nid=nav_id: self._handle_navigate(nid),
+                            )
+                        )
+                        self._nav_rows[nav_id] = nav_row
+                        with nav_row:
+                            ui.icon(nav_icon, size="16px")
+                            ui.label(nav_label).classes("font-medium")
+
+                    # More dropdown (Liveshare, Shortcuts, Settings)
+                    more_row = ui.row().classes(
+                        f"w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs {'mth-row-selected mth-ink-primary border' if self.active_view == 'liveshare' else 'mth-ink-secondary mth-row-hover border border-transparent'}"
+                    )
+                    self._nav_rows["liveshare"] = more_row
+                    with more_row:
+                        with ui.row().classes("items-center gap-2.5"):
+                            ui.icon("more_horiz", size="16px")
+                            ui.label("More").classes("font-medium")
+                        ui.icon("chevron_right", size="15px").classes("mth-ink-muted")
+                        with ui.menu().classes(
+                            "mth-menu-surface p-1.5 text-xs min-w-[180px]"
+                        ):
+                            ui.menu_item(
+                                "Liveshare",
+                                on_click=lambda: self._handle_navigate("liveshare"),
+                            ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
+                            if self.on_open_shortcuts is not None:
+                                ui.menu_item(
+                                    "Keyboard Shortcuts",
+                                    on_click=self._handle_shortcuts,
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
+                                )
+                            ui.menu_item(
+                                "Settings",
+                                on_click=self._handle_settings,
+                            ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
+
+            # 4. Workspaces Section Header (Title Case, 3 compact DSH actions)
             with ui.row().classes(
-                "w-full items-center justify-between pt-1 border-t border-[#1c202e]"
+                "w-full items-center justify-between pt-2 border-t mth-border-seam"
             ):
                 with ui.row().classes("items-center gap-1.5"):
-                    ui.label("WORKSPACES").classes(
-                        "text-[10px] font-mono font-semibold tracking-wider text-slate-400 uppercase"
+                    ui.label("Workspaces").classes(
+                        "text-xs font-semibold mth-ink-secondary"
                     )
                     count = len(self._get_filtered_sessions())
-                    ui.badge(str(count), color="dark").classes(
-                        "text-[9px] font-mono text-slate-400"
+                    ui.label(str(count)).classes(
+                        "text-[10px] mth-font-mono mth-ink-muted mth-recessed px-1.5 py-0.2 rounded-full"
                     )
 
-                # Action cluster: Search toggle, Add Workspace, View options menu
                 with ui.row().classes("items-center gap-0.5"):
-                    # Search toggle
-                    ui.button(
-                        icon="search",
-                        on_click=self._toggle_search,
-                    ).props("dense flat round size=xs").classes(
-                        "text-slate-400 hover:text-white"
+                    ui.button(icon="search", on_click=self._toggle_search).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-secondary mth-row-hover").tooltip(
+                        "Search conversations"
                     )
 
-                    # Add Workspace Folder dialog
+                    # 3-Section View Options Menu (View / Sort by / Show archived)
+                    with (
+                        ui.button(icon="tune")
+                        .props("dense flat round size=xs")
+                        .classes("mth-ink-secondary mth-row-hover")
+                        .tooltip("View options")
+                    ):
+                        with ui.menu().classes(
+                            "mth-menu-surface p-1.5 text-xs min-w-[190px]"
+                        ):
+                            ui.label("View").classes(
+                                "text-[11px] font-semibold mth-ink-muted px-2.5 py-1"
+                            )
+                            for mode_key, mode_lbl in (
+                                ("workspace", "Workspace"),
+                                ("tree", "Workspace Tree"),
+                                ("flat", "In one list"),
+                            ):
+                                self._render_menu_option(
+                                    mode_lbl,
+                                    selected=self.group_by == mode_key,
+                                    on_click=self._bind_choice(
+                                        self._set_group_by, mode_key
+                                    ),
+                                )
+
+                            ui.separator().classes("my-1 opacity-30")
+                            ui.label("Sort by").classes(
+                                "text-[11px] font-semibold mth-ink-muted px-2.5 py-1"
+                            )
+                            for sort_key, sort_lbl in (
+                                ("manual", "Manual"),
+                                ("updated", "Last updated"),
+                            ):
+                                self._render_menu_option(
+                                    sort_lbl,
+                                    selected=self.order_by == sort_key,
+                                    on_click=self._bind_choice(
+                                        self._set_order_by, sort_key
+                                    ),
+                                )
+
+                            ui.separator().classes("my-1 opacity-30")
+                            ui.label("Show archived").classes(
+                                "text-[11px] font-semibold mth-ink-muted px-2.5 py-1"
+                            )
+                            for arch_key, arch_lbl in (
+                                ("hide", "Hide archived"),
+                                ("show", "All conversations"),
+                                ("only", "Archived only"),
+                            ):
+                                self._render_menu_option(
+                                    arch_lbl,
+                                    selected=self.filter_archived == arch_key,
+                                    on_click=self._bind_choice(
+                                        self._set_filter_archived, arch_key
+                                    ),
+                                )
+
                     ui.button(
                         icon="create_new_folder",
                         on_click=self._show_add_workspace_dialog,
                     ).props("dense flat round size=xs").classes(
-                        "text-slate-400 hover:text-white"
-                    )
+                        "mth-ink-secondary mth-row-hover"
+                    ).tooltip("Add workspace")
 
-                    # View options menu
-                    with (
-                        ui.button(icon="tune")
-                        .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
-                    ):
-                        with ui.menu().classes(
-                            "bg-[#11131a] border border-[#232736] text-xs text-slate-300 p-1.5 rounded-lg shadow-xl min-w-[160px]"
-                        ):
-                            ui.label("GROUP BY").classes(
-                                "text-[10px] font-mono text-slate-500 uppercase px-2 py-1"
-                            )
-                            ui.menu_item(
-                                "Workspace Folder",
-                                on_click=lambda: self._set_group_by("workspace"),
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-2")
-                            ui.menu_item(
-                                "Flat List",
-                                on_click=lambda: self._set_group_by("flat"),
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-2")
-
-                            ui.separator().classes("bg-[#232736] my-1")
-                            ui.label("FILTER").classes(
-                                "text-[10px] font-mono text-slate-500 uppercase px-2 py-1"
-                            )
-                            ui.menu_item(
-                                "Hide Archived",
-                                on_click=lambda: self._set_filter_archived("hide"),
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-2")
-                            ui.menu_item(
-                                "Show Archived",
-                                on_click=lambda: self._set_filter_archived("show"),
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-2")
-                            ui.menu_item(
-                                "Only Archived",
-                                on_click=lambda: self._set_filter_archived("only"),
-                            ).classes("hover:bg-[#1c202e] text-xs py-1 px-2")
-
-            # 4. Search Filter Input Box (Collapsible / Toggleable)
+            # 5. Collapsible Search Box
             self.search_row = ui.row().classes(
-                f"w-full items-center gap-1.5 bg-[#11131a] border border-[#232736] rounded-lg px-2 py-0.5 {'hidden' if not self.show_search_input and not self.search_filter else ''}"
+                f"w-full items-center gap-1.5 mth-recessed rounded-xl px-2.5 py-0.5 {'hidden' if not self.show_search_input and not self.search_filter else ''}"
             )
             with self.search_row:
-                ui.icon("search", size="14px").classes("text-slate-500 shrink-0")
+                ui.icon("search", size="14px").classes("mth-ink-muted shrink-0")
                 self.search_input = (
-                    ui.input(placeholder="Search sessions...")
+                    ui.input(placeholder="Search conversations...")
                     .props("dense borderless")
-                    .classes("flex-grow text-xs font-mono text-slate-200")
+                    .classes("flex-grow text-xs mth-ink-primary")
                     .on("input", self._handle_search)
                 )
                 if self.search_filter:
                     self.search_input.set_value(self.search_filter)
-                ui.button(
-                    icon="close",
-                    on_click=self._clear_search,
-                ).props("dense flat round size=xs").classes(
-                    "text-slate-500 hover:text-white"
-                )
+                ui.button(icon="close", on_click=self._clear_search).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted hover:mth-ink-primary")
 
-            # 5. Session Item List & Folders Container
+            # 6. Session List Container
             self.list_container = ui.column().classes(
-                "w-full gap-1 overflow-y-auto flex-grow pr-1"
+                "w-full gap-1 overflow-y-auto flex-grow pr-0.5"
             )
             self._render_sessions()
 
-        # 6. Bottom Pinned Footer
+        # 7. Single Bottom Footer (status + workspace + ... More menu)
         with ui.row().classes(
-            "w-full items-center justify-between pt-2 border-t border-[#1c202e] px-1"
+            "w-full items-center justify-between pt-2 border-t mth-border-seam px-1"
         ):
-            with ui.row().classes("items-center gap-1.5"):
-                ui.icon("account_circle", size="16px").classes("text-slate-400")
+            dot_color = (
+                "var(--mg-status-pass-fg)"
+                if self.connection_status == "connected"
+                else (
+                    "var(--mg-status-warn-fg)"
+                    if self.connection_status == "reconnecting"
+                    else "var(--mg-status-danger-fg)"
+                )
+            )
+            with ui.row().classes("items-center gap-2 overflow-hidden flex-nowrap"):
+                ui.element("div").classes("w-2 h-2 rounded-full shrink-0").style(
+                    f"background: {dot_color};"
+                )
                 ui.label(self.active_workspace).classes(
-                    "text-xs font-mono text-slate-400 truncate max-w-[140px]"
+                    "text-xs mth-font-mono mth-ink-secondary truncate max-w-[160px]"
                 )
 
-            ui.button(
-                icon="settings",
-                on_click=self._handle_settings,
-            ).props("dense flat round size=sm").classes(
-                "text-slate-400 hover:text-white"
-            )
+            with (
+                ui.button(icon="more_horiz")
+                .props("dense flat round size=sm")
+                .classes("mth-ink-secondary mth-row-hover shrink-0")
+                .tooltip("Settings & Shortcuts")
+            ):
+                with ui.menu().classes("mth-menu-surface p-1.5 text-xs min-w-[200px]"):
+                    ui.menu_item(
+                        "Settings",
+                        on_click=self._handle_settings,
+                    ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
+                    if self.on_open_shortcuts is not None:
+                        ui.menu_item(
+                            "Keyboard Shortcuts",
+                            on_click=self._handle_shortcuts,
+                        ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
+                    if self.on_theme_change is not None:
+                        ui.separator().classes("my-1 opacity-30")
+                        ui.label("Theme").classes(
+                            "text-[11px] font-semibold mth-ink-muted px-3 py-0.5"
+                        )
+                        for mode_val, mode_name in (
+                            ("dark", "Dark"),
+                            ("light", "Light"),
+                            ("system", "System"),
+                        ):
+                            ui.menu_item(
+                                mode_name,
+                                on_click=lambda m=mode_val: self._handle_theme_change(
+                                    m
+                                ),
+                            ).classes("mth-row-hover rounded-lg px-3 py-1 text-xs")
+
+    @staticmethod
+    def _bind_choice(fn: Callable[[str], Any], value: str) -> Callable[[], Any]:
+        def _run() -> Any:
+            return fn(value)
+
+        return _run
+
+    def _render_menu_option(
+        self, label: str, *, selected: bool, on_click: Callable[[], Any]
+    ) -> None:
+        with ui.menu_item(on_click=on_click).classes(
+            "mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"
+        ):
+            with ui.row().classes("w-full items-center justify-between gap-3"):
+                ui.label(label).classes(
+                    "font-medium mth-ink-primary" if selected else "mth-ink-secondary"
+                )
+                if selected:
+                    ui.icon("check", size="14px").classes("mth-ink-accent")
 
     def _get_filtered_sessions(self) -> list[MthSession]:
         query = self.search_filter.lower().strip()
         sessions = self.sessions
 
-        # 1. Archived filter
         if self.filter_archived == "hide":
             sessions = [s for s in sessions if not s.archived]
         elif self.filter_archived == "only":
             sessions = [s for s in sessions if s.archived]
 
-        # 2. Text query filter
         if query:
             sessions = [
                 s
@@ -496,7 +637,8 @@ class MthSessionDrawer(ui.element):
                 if query in s.title.lower() or query in s.workspace.lower()
             ]
 
-        # 3. Order by recency with pinned items on top
+        if self.order_by == "manual":
+            return sorted(sessions, key=lambda s: not s.pinned)
         return sorted(
             sessions, key=lambda s: (not s.pinned, s.updated_at), reverse=True
         )
@@ -510,10 +652,10 @@ class MthSessionDrawer(ui.element):
         with self.list_container:
             if not filtered:
                 with ui.column().classes(
-                    "w-full items-center justify-center py-8 text-slate-600 gap-1"
+                    "w-full items-center justify-center py-8 mth-ink-muted gap-1"
                 ):
                     ui.icon("chat_bubble_outline", size="24px")
-                    ui.label("No sessions found").classes("text-xs font-mono")
+                    ui.label("No conversations").classes("text-xs")
                 return
 
             if self.group_by == "flat":
@@ -528,67 +670,67 @@ class MthSessionDrawer(ui.element):
                         on_archive=self._handle_archive,
                         on_delete=self._handle_delete_session,
                     )
-            else:
-                # Group by workspace folder
-                groups: dict[str, list[MthSession]] = {}
-                for s in filtered:
-                    groups.setdefault(s.workspace, []).append(s)
+                return
 
-                for ws_name, sess_list in groups.items():
-                    is_folder_collapsed = ws_name in self.collapsed_folders
-                    with ui.column().classes("w-full gap-0.5 mb-1"):
-                        # Folder row header
-                        with (
-                            ui.row()
-                            .classes(
-                                "w-full items-center justify-between px-1.5 py-1 rounded hover:bg-[#141721] cursor-pointer text-slate-400"
-                            )
-                            .on(
-                                "click",
-                                lambda _, name=ws_name: self._toggle_folder(name),
-                            )
+            groups: dict[str, list[MthSession]] = {}
+            for s in filtered:
+                groups.setdefault(s.workspace, []).append(s)
+
+            for ws_name, sess_list in groups.items():
+                is_folder_collapsed = ws_name in self.collapsed_folders
+                with ui.column().classes("w-full gap-0.5 mb-1"):
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center justify-between px-2 py-1 rounded-lg mth-row-hover cursor-pointer"
+                        )
+                        .on(
+                            "click",
+                            lambda _, name=ws_name: self._toggle_folder(name),
+                        )
+                    ):
+                        with ui.row().classes(
+                            "items-center gap-1.5 overflow-hidden flex-grow"
                         ):
-                            with ui.row().classes(
-                                "items-center gap-1.5 overflow-hidden flex-grow"
-                            ):
-                                chevron = (
-                                    "keyboard_arrow_right"
-                                    if is_folder_collapsed
-                                    else "keyboard_arrow_down"
-                                )
-                                ui.icon(chevron, size="14px").classes(
-                                    "text-slate-500 shrink-0"
-                                )
-                                folder_icon = (
-                                    "folder" if is_folder_collapsed else "folder_open"
-                                )
-                                ui.icon(folder_icon, size="14px").classes(
-                                    "text-amber-400 shrink-0"
-                                )
-                                ui.label(ws_name).classes(
-                                    "font-mono text-xs text-slate-300 font-semibold truncate"
-                                )
-
-                            ui.badge(str(len(sess_list)), color="dark").classes(
-                                "text-[9px] font-mono text-slate-500 shrink-0"
+                            chevron = (
+                                "keyboard_arrow_right"
+                                if is_folder_collapsed
+                                else "keyboard_arrow_down"
                             )
+                            ui.icon(chevron, size="14px").classes(
+                                "mth-ink-muted shrink-0"
+                            )
+                            folder_icon = (
+                                "folder" if is_folder_collapsed else "folder_open"
+                            )
+                            ui.icon(folder_icon, size="14px").classes("shrink-0").style(
+                                "color: var(--mg-accent-solar);"
+                            )
+                            ui.label(ws_name).classes(
+                                "text-xs font-medium mth-ink-primary truncate"
+                            )
+                        ui.label(str(len(sess_list))).classes(
+                            "text-[10px] mth-font-mono mth-ink-muted shrink-0"
+                        )
 
-                        # Folder items
-                        if not is_folder_collapsed:
-                            with ui.column().classes(
-                                "w-full pl-3 gap-1 border-l border-[#1e2230] ml-2"
-                            ):
-                                for s in sess_list:
-                                    MthSessionRow(
-                                        session=s,
-                                        is_active=s.id == self.active_session_id,
-                                        on_select=self.select,
-                                        on_pin=self._handle_pin,
-                                        on_rename=self._handle_rename,
-                                        on_fork=self._handle_fork,
-                                        on_archive=self._handle_archive,
-                                        on_delete=self._handle_delete_session,
-                                    )
+                    if not is_folder_collapsed:
+                        indent_cls = (
+                            "pl-3 border-l mth-border-seam ml-2 min-w-0 max-w-full overflow-hidden"
+                            if self.group_by == "tree"
+                            else "pl-2 border-l mth-border-seam ml-1.5 min-w-0 max-w-full overflow-hidden"
+                        )
+                        with ui.column().classes(f"w-full gap-0.5 {indent_cls}"):
+                            for s in sess_list:
+                                MthSessionRow(
+                                    session=s,
+                                    is_active=s.id == self.active_session_id,
+                                    on_select=self.select,
+                                    on_pin=self._handle_pin,
+                                    on_rename=self._handle_rename,
+                                    on_fork=self._handle_fork,
+                                    on_archive=self._handle_archive,
+                                    on_delete=self._handle_delete_session,
+                                )
 
     def _toggle_folder(self, ws_name: str) -> None:
         if ws_name in self.collapsed_folders:
@@ -601,9 +743,8 @@ class MthSessionDrawer(ui.element):
         self.show_search_input = not self.show_search_input
         if self.show_search_input:
             self.search_row.classes(remove="hidden")
-        else:
-            if not self.search_filter:
-                self.search_row.classes(add="hidden")
+        elif not self.search_filter:
+            self.search_row.classes(add="hidden")
 
     def _clear_search(self) -> None:
         self.search_filter = ""
@@ -626,42 +767,123 @@ class MthSessionDrawer(ui.element):
 
     def _set_group_by(self, mode: str) -> None:
         self.group_by = mode
-        self._render_sessions()
+        self._build_ui()
+
+    def _set_order_by(self, mode: str) -> None:
+        self.order_by = mode
+        self._build_ui()
 
     def _set_filter_archived(self, mode: str) -> None:
         self.filter_archived = mode
-        self._render_sessions()
+        self._build_ui()
 
     def _show_add_workspace_dialog(self) -> None:
+        """DSH-parity interactive Directory Browser modal for adding/opening a workspace."""
+        start_path = Path(self.active_workspace)
+        if not start_path.exists() or not start_path.is_dir():
+            start_path = Path.cwd()
+        state: dict[str, Path] = {"current": start_path}
+
         with (
             ui.dialog() as dialog,
             ui.card().classes(
-                "bg-[#11131a] border border-[#232736] text-slate-200 p-4 min-w-[320px] rounded-xl"
+                "mth-elevated p-5 w-[520px] max-w-[92vw] rounded-2xl gap-3"
             ),
         ):
-            ui.label("Add Workspace Folder").classes(
-                "font-semibold text-sm text-white mb-2"
+            with ui.row().classes("w-full items-center justify-between"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("folder_open", size="18px").classes("mth-ink-accent")
+                    ui.label("Add workspace").classes(
+                        "font-semibold text-sm mth-ink-primary"
+                    )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+
+            path_input = (
+                ui.input(value=str(state["current"]), placeholder="/path/to/workspace")
+                .props("dense outlined")
+                .classes("w-full text-xs mth-font-mono")
             )
-            inp = (
-                ui.input(placeholder="Workspace name (e.g. project-core)")
-                .props("dense autofocus")
-                .classes("w-full text-xs font-mono text-white mb-3")
+
+            dir_list = ui.column().classes(
+                "w-full max-h-[260px] overflow-y-auto mth-recessed rounded-xl p-1.5 gap-0.5"
             )
+
+            def _refresh_dirs(target: Path) -> None:
+                state["current"] = target
+                path_input.set_value(str(target))
+                dir_list.clear()
+                with dir_list:
+                    parent = target.parent
+                    if parent != target:
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full items-center gap-2 px-2.5 py-1.5 rounded-lg mth-row-hover cursor-pointer text-xs"
+                            )
+                            .on("click", lambda _, p=parent: _refresh_dirs(p))
+                        ):
+                            ui.icon("arrow_upward", size="14px").classes(
+                                "mth-ink-muted"
+                            )
+                            ui.label("..").classes("mth-font-mono mth-ink-secondary")
+                    try:
+                        subdirs = sorted(
+                            (
+                                p
+                                for p in target.iterdir()
+                                if p.is_dir() and not p.name.startswith(".")
+                            ),
+                            key=lambda p: p.name.lower(),
+                        )[:60]
+                    except OSError:
+                        subdirs = []
+                    if not subdirs:
+                        ui.label("No subfolders").classes(
+                            "text-xs mth-ink-muted px-3 py-4 text-center w-full"
+                        )
+                    for sub in subdirs:
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full items-center gap-2 px-2.5 py-1.5 rounded-lg mth-row-hover cursor-pointer text-xs"
+                            )
+                            .on("click", lambda _, p=sub: _refresh_dirs(p))
+                        ):
+                            ui.icon("folder", size="15px").style(
+                                "color: var(--mg-accent-solar);"
+                            )
+                            ui.label(sub.name).classes(
+                                "mth-font-mono mth-ink-primary truncate"
+                            )
+
+            _refresh_dirs(state["current"])
 
             def _submit() -> None:
-                name = (inp.value or "").strip()
-                if name:
-                    self.active_workspace = name
-                    self.create_new(workspace=name)
+                raw = (path_input.value or "").strip()
+                if raw:
+                    chosen = (
+                        Path(raw).name or raw
+                        if "/" in raw and Path(raw).exists()
+                        else raw
+                    )
+                    self.active_workspace = chosen
+                    self.create_new(workspace=chosen)
                 dialog.close()
 
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=dialog.close).props(
-                    "dense flat no-caps size=sm"
-                ).classes("text-slate-400")
-                ui.button("Create", on_click=_submit).props(
-                    "dense unelevated color=primary no-caps size=sm"
-                )
+            with ui.row().classes("w-full items-center justify-between pt-2"):
+                ui.button(
+                    "Home",
+                    on_click=lambda: _refresh_dirs(Path.home()),
+                ).props("dense flat no-caps size=sm").classes("mth-btn-neutral px-3")
+                with ui.row().classes("items-center gap-2"):
+                    ui.button("Cancel", on_click=dialog.close).props(
+                        "dense flat no-caps size=sm"
+                    ).classes("mth-ink-secondary")
+                    ui.button("Select folder", on_click=_submit).props(
+                        "dense unelevated no-caps size=sm"
+                    ).classes("mth-btn-accent px-4")
         dialog.open()
 
     def _handle_pin(self, session_id: str) -> None:
@@ -693,6 +915,35 @@ class MthSessionDrawer(ui.element):
         if self.on_open_settings:
             self.on_open_settings()
 
+    def _handle_shortcuts(self) -> None:
+        if self.on_open_shortcuts:
+            self.on_open_shortcuts()
+
+    def _handle_navigate(self, target: str) -> None:
+        self.active_view = target
+        self._build_ui()
+        if self.on_navigate:
+            self.on_navigate(target)
+
+    def _handle_theme_change(self, mode: str) -> None:
+        if self.on_theme_change:
+            self.on_theme_change(mode)
+
+    def set_active_view(self, view: str) -> None:
+        """Update the highlighted sidebar navigation item in-place without destroying slots."""
+        self.active_view = view
+        for nav_id, row in self._nav_rows.items():
+            if view == nav_id:
+                row.classes(
+                    remove="mth-ink-secondary mth-row-hover border-transparent",
+                    add="mth-row-selected mth-ink-primary",
+                )
+            else:
+                row.classes(
+                    remove="mth-row-selected mth-ink-primary",
+                    add="mth-ink-secondary mth-row-hover border-transparent",
+                )
+
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail."""
         self.collapsed = not self.collapsed
@@ -704,6 +955,7 @@ class MthSessionDrawer(ui.element):
     def select(self, session_id: str) -> None:
         """Select and activate a session by id."""
         self.active_session_id = session_id
+        self.active_view = "conversation"
         if self.collapsed:
             self._build_ui()
         else:
@@ -714,5 +966,6 @@ class MthSessionDrawer(ui.element):
     def create_new(self, workspace: str | None = None) -> None:
         """Trigger new session creation."""
         ws = workspace or self.active_workspace
+        self.active_view = "conversation"
         if self.on_new_session:
             self.on_new_session(ws)
