@@ -348,7 +348,7 @@ class MthApp(ui.element):
                                             "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
                                         )
                                         ui.menu_item(
-                                            "Automation tasks",
+                                            "Automations",
                                             on_click=lambda cb=nav_cb: cb(
                                                 "automations"
                                             ),

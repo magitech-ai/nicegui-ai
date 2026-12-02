@@ -314,7 +314,7 @@ class MthSessionDrawer(ui.element):
                     on_click=lambda: self._handle_navigate("automations"),
                 ).props("dense flat round size=sm").classes(
                     "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
-                ).tooltip("Automation tasks")
+                ).tooltip("Automations")
 
             with ui.column().classes(
                 "w-full items-center gap-1.5 pt-2 border-t mth-border-seam overflow-y-auto flex-grow"
@@ -385,7 +385,7 @@ class MthSessionDrawer(ui.element):
                 with ui.column().classes("w-full gap-0.5"):
                     for nav_id, nav_label, nav_icon in (
                         ("plugins", "Plugins", "extension"),
-                        ("automations", "Automation tasks", "schedule"),
+                        ("automations", "Automations", "schedule"),
                     ):
                         is_curr = self.active_view == nav_id
                         nav_cls = (
