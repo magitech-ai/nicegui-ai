@@ -1,10 +1,77 @@
-"""Context occupancy meter and detailed breakdown modal dialog for token capacity."""
+"""Context occupancy meter with anchored breakdown popover for token capacity."""
+
+from __future__ import annotations
 
 import math
 
 from nicegui import ui
 
 from .state import MthContextOccupancy, format_tokens
+
+
+def _render_breakdown_content(occupancy: MthContextOccupancy) -> None:
+    used = occupancy.used_tokens
+    cap = occupancy.context_window
+    pct = occupancy.percent()
+
+    with ui.row().classes("w-full items-baseline justify-between"):
+        with ui.row().classes("items-baseline gap-1.5"):
+            ui.label(f"{pct}%").classes(
+                "text-xl font-bold mth-font-mono mth-ink-primary"
+            )
+            ui.label("used").classes("text-xs mth-ink-secondary")
+        ui.label(f"~{format_tokens(used)} / {format_tokens(cap)}").classes(
+            "text-xs mth-font-mono mth-ink-muted"
+        )
+
+    total_cat = (
+        occupancy.system_tokens + occupancy.tools_tokens + occupancy.message_tokens
+    )
+    if total_cat > 0 and cap > 0:
+        sys_w = (occupancy.system_tokens / cap) * 100.0
+        tools_w = (occupancy.tools_tokens / cap) * 100.0
+        msg_w = (occupancy.message_tokens / cap) * 100.0
+    else:
+        sys_w = 0.0
+        tools_w = 0.0
+        msg_w = pct
+
+    with ui.row().classes(
+        "w-full h-2.5 mth-recessed rounded-full overflow-hidden gap-0.5 p-0.5"
+    ):
+        if sys_w > 0:
+            ui.element("div").classes("h-full rounded-sm").style(
+                f"width: {sys_w:.1f}%; background: var(--mg-accent-primary);"
+            )
+        if tools_w > 0:
+            ui.element("div").classes("h-full rounded-sm").style(
+                f"width: {tools_w:.1f}%; background: var(--mg-accent-solar);"
+            )
+        if msg_w > 0:
+            ui.element("div").classes("h-full rounded-sm").style(
+                f"width: {msg_w:.1f}%; background: var(--mg-status-pass-fg);"
+            )
+
+    with ui.column().classes("w-full gap-1.5 pt-1 text-xs"):
+        for dot_color, label, tokens in (
+            ("var(--mg-accent-primary)", "System Prompt", occupancy.system_tokens),
+            ("var(--mg-accent-solar)", "Tool Schemas", occupancy.tools_tokens),
+            (
+                "var(--mg-status-pass-fg)",
+                "Conversation History",
+                occupancy.message_tokens,
+            ),
+            ("var(--mg-border-interactive)", "Available Capacity", max(0, cap - used)),
+        ):
+            with ui.row().classes("w-full items-center justify-between text-xs"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.element("span").classes("w-2.5 h-2.5 rounded-full").style(
+                        f"background: {dot_color};"
+                    )
+                    ui.label(label).classes("mth-ink-secondary")
+                ui.label(f"~{format_tokens(tokens)}").classes(
+                    "mth-font-mono mth-ink-muted"
+                )
 
 
 class MthContextBreakdownDialog(ui.dialog):
@@ -19,119 +86,38 @@ class MthContextBreakdownDialog(ui.dialog):
         with (
             self,
             ui.card().classes(
-                "w-[380px] bg-[#141722] border border-[#262c3d] p-5 rounded-2xl shadow-2xl flex flex-col gap-4 text-slate-100"
+                "w-[360px] mth-elevated p-5 rounded-2xl flex flex-col gap-3"
             ),
         ):
-            # Header
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("donut_large", size="18px").classes("text-blue-400")
+                    ui.icon("donut_large", size="18px").classes("mth-ink-accent")
                     ui.label("Context Occupancy").classes(
-                        "text-sm font-semibold tracking-tight text-white"
+                        "text-sm font-semibold mth-ink-primary"
                     )
-                ui.button(
-                    icon="close",
-                    on_click=self.close,
-                ).props("dense flat round size=sm").classes(
-                    "text-slate-400 hover:text-white"
-                )
+                ui.button(icon="close", on_click=self.close).props(
+                    "dense flat round size=sm"
+                ).classes("mth-ink-muted")
 
-            # Usage metric headline
-            used = self.occupancy.used_tokens
-            cap = self.occupancy.context_window
-            pct = self.occupancy.percent()
-
-            with ui.row().classes("w-full items-baseline justify-between"):
-                with ui.row().classes("items-baseline gap-1.5"):
-                    ui.label(f"{pct}%").classes(
-                        "text-2xl font-bold font-mono text-white"
-                    )
-                    ui.label("used").classes("text-xs text-slate-400")
-                ui.label(f"~{format_tokens(used)} / {format_tokens(cap)}").classes(
-                    "text-xs font-mono text-slate-400"
-                )
-
-            # Segmented progress bar
-            # Avoid divide-by-zero
-            total_cat = (
-                self.occupancy.system_tokens
-                + self.occupancy.tools_tokens
-                + self.occupancy.message_tokens
-            )
-            if total_cat > 0:
-                sys_w = (self.occupancy.system_tokens / cap) * 100.0
-                tools_w = (self.occupancy.tools_tokens / cap) * 100.0
-                msg_w = (self.occupancy.message_tokens / cap) * 100.0
-            else:
-                sys_w = 0.0
-                tools_w = 0.0
-                msg_w = pct
-
-            with ui.row().classes(
-                "w-full h-2.5 bg-[#1f2533] rounded-full overflow-hidden gap-0.5 p-0.5"
-            ):
-                if sys_w > 0:
-                    ui.element("div").classes("h-full bg-blue-500 rounded-sm").style(
-                        f"width: {sys_w:.1f}%;"
-                    )
-                if tools_w > 0:
-                    ui.element("div").classes("h-full bg-amber-500 rounded-sm").style(
-                        f"width: {tools_w:.1f}%;"
-                    )
-                if msg_w > 0:
-                    ui.element("div").classes("h-full bg-emerald-500 rounded-sm").style(
-                        f"width: {msg_w:.1f}%;"
-                    )
-
-            # Legend details list
-            with ui.column().classes("w-full gap-2 pt-1 font-sans text-xs"):
-                self._render_legend_row(
-                    color_class="bg-blue-500",
-                    label="System Prompt",
-                    tokens=self.occupancy.system_tokens,
-                )
-                self._render_legend_row(
-                    color_class="bg-amber-500",
-                    label="Tool Schemas",
-                    tokens=self.occupancy.tools_tokens,
-                )
-                self._render_legend_row(
-                    color_class="bg-emerald-500",
-                    label="Conversation History",
-                    tokens=self.occupancy.message_tokens,
-                )
-
-                free_tokens = max(0, cap - used)
-                self._render_legend_row(
-                    color_class="bg-slate-600",
-                    label="Available Capacity",
-                    tokens=free_tokens,
-                )
-
-            # Footer close button
-            with ui.row().classes("w-full justify-end pt-2 border-t border-[#232736]"):
-                ui.button("Done", on_click=self.close).props(
-                    "dense no-caps flat size=sm"
-                ).classes("text-slate-300 hover:text-white px-3")
+            _render_breakdown_content(self.occupancy)
 
     def _render_legend_row(self, color_class: str, label: str, tokens: int) -> None:
         with ui.row().classes("w-full items-center justify-between text-xs"):
             with ui.row().classes("items-center gap-2"):
                 ui.element("span").classes(f"w-2.5 h-2.5 rounded-full {color_class}")
-                ui.label(label).classes("text-slate-300")
-            ui.label(f"~{format_tokens(tokens)}").classes("font-mono text-slate-400")
+                ui.label(label).classes("mth-ink-secondary")
+            ui.label(f"~{format_tokens(tokens)}").classes("mth-font-mono mth-ink-muted")
 
 
 class MthContextMeter(ui.button):
-    """Circular ring token meter trigger embedded in the composer dock."""
+    """Circular ring token meter trigger with an anchored DSH-style popover."""
 
     def __init__(self, occupancy: MthContextOccupancy | None = None) -> None:
         super().__init__()
         self.occupancy = occupancy or MthContextOccupancy()
         self.props("dense flat no-caps size=xs").classes(
-            "p-1 hover:bg-[#1b202c] rounded-md transition-colors"
+            "p-1.5 mth-row-hover rounded-lg transition-colors whitespace-nowrap shrink-0"
         )
-        self.on_click(self.open_dialog)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -141,26 +127,33 @@ class MthContextMeter(ui.button):
         circ = 2 * math.pi * radius
         fill_dash = (circ * pct) / 100.0
 
-        ring_color = "#3b82f6"
+        ring_color = "var(--mg-accent-primary)"
         if pct >= 90:
-            ring_color = "#ef4444"
+            ring_color = "var(--mg-status-danger-fg)"
         elif pct >= 75:
-            ring_color = "#f59e0b"
+            ring_color = "var(--mg-status-warn-fg)"
 
         with self:
-            with ui.row().classes("items-center gap-1.5"):
-                # 14px Circular SVG Gauge
+            with ui.row().classes("items-center gap-1.5 flex-nowrap"):
                 svg_html = (
                     f'<svg viewBox="0 0 14 14" width="14" height="14" class="block shrink-0">'
-                    f'<circle cx="7" cy="7" r="{radius}" stroke="#2b3144" stroke-width="2" fill="none" />'
+                    f'<circle cx="7" cy="7" r="{radius}" stroke="var(--mg-surface-seam)" stroke-width="2" fill="none" />'
                     f'<circle cx="7" cy="7" r="{radius}" stroke="{ring_color}" stroke-width="2" fill="none" '
                     f'stroke-dasharray="{fill_dash:.2f} {circ:.2f}" transform="rotate(-90 7 7)" />'
                     f"</svg>"
                 )
                 ui.html(svg_html)
                 self.pct_label = ui.label(f"{pct:.0f}%").classes(
-                    "text-[11px] font-mono text-slate-400"
+                    "text-[11px] mth-font-mono mth-ink-secondary"
                 )
+
+            with ui.menu().classes(
+                "mth-menu-surface p-4 min-w-[300px] flex flex-col gap-3"
+            ):
+                ui.label("Context Occupancy").classes(
+                    "text-xs font-semibold mth-ink-primary"
+                )
+                _render_breakdown_content(self.occupancy)
 
             self.tooltip(
                 f"{pct}% of context used (~{format_tokens(self.occupancy.used_tokens)} / {format_tokens(self.occupancy.context_window)})"

@@ -2,6 +2,18 @@
 
 from .adapter import MthStreamAdapter
 from .app import MthApp, MthSessionPanel
+from .brand import (
+    FAVICON_SVG,
+    MAGITECH_WORDMARK_PATH,
+    MAGITECH_WORDMARK_SVG,
+    SPARK_EMBER_PATH,
+    SPARK_EYE_PATH,
+    SPARK_MARK_SVG,
+    SPARK_SOLAR_PATH,
+    favicon_data_url,
+    spark_lockup_html,
+    spark_mark_html,
+)
 from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
 from .composer import MthComposer, MthModelSelectDialog
 from .context_meter import MthContextBreakdownDialog, MthContextMeter
@@ -66,7 +78,10 @@ __all__ = [
     "AskQuestionToolCard",
     "BashToolCard",
     "DEFAULT_COMMANDS",
+    "FAVICON_SVG",
     "FileMutationToolCard",
+    "MAGITECH_WORDMARK_PATH",
+    "MAGITECH_WORDMARK_SVG",
     "MTH_THEME_CSS",
     "MthApp",
     "MthAppState",
@@ -114,15 +129,22 @@ __all__ = [
     "MthTurnUsageDialog",
     "MthUserBubble",
     "ReadToolCard",
+    "SPARK_EMBER_PATH",
+    "SPARK_EYE_PATH",
+    "SPARK_MARK_SVG",
+    "SPARK_SOLAR_PATH",
     "ToolExecutionStatus",
     "apply_font_sizes",
     "apply_theme_mode",
     "clean_first_line",
     "create_tool_card",
+    "favicon_data_url",
     "format_clock_time",
     "format_duration",
     "format_relative_time",
     "format_tokens",
     "generate_unified_diff",
     "setup_mth_theme",
+    "spark_lockup_html",
+    "spark_mark_html",
 ]

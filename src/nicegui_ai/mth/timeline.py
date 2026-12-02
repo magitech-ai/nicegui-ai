@@ -1,4 +1,4 @@
-"""Central conversation timeline, deliberation disclosure, trajectory view, and message chrome for Magitech Harness."""
+"""DSH-parity conversation timeline, WorkDetails accordion, Trajectory swimlane, and Magitech Hero."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 from nicegui import core, ui
 
+from .brand import spark_mark_html
 from .state import (
     MthDeliverableItem,
     MthSession,
@@ -19,6 +20,13 @@ from .state import (
     format_clock_time,
 )
 from .tool_card import MthToolCard, create_tool_card
+
+DEFAULT_MODE_CARDS: tuple[tuple[str, str, str], ...] = (
+    ("default", "Standard", "Balanced everyday assistant for coding and reasoning"),
+    ("code", "Code", "Repository edits, tests, and terminal verification"),
+    ("research", "Research", "Deep file synthesis and read-only exploration"),
+    ("agent", "Agent", "Autonomous multi-step task execution"),
+)
 
 
 def clean_first_line(text: str) -> str:
@@ -36,70 +44,67 @@ class MthTurnUsageDialog:
     def show(turn: MthTurnItem) -> None:
         with (
             ui.dialog() as dialog,
-            ui.card().classes(
-                "bg-[#11131a] border border-[#232736] text-slate-200 p-4 min-w-[320px] rounded-xl"
-            ),
+            ui.card().classes("mth-elevated p-4 min-w-[320px] rounded-2xl gap-2"),
         ):
             with ui.row().classes(
-                "w-full items-center justify-between border-b border-[#232736] pb-2 mb-3"
+                "w-full items-center justify-between border-b mth-border-seam pb-2 mb-1"
             ):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("storage", size="16px").classes("text-emerald-400")
+                    ui.icon("storage", size="16px").classes("mth-ink-pass")
                     ui.label("Turn Token Accounting").classes(
-                        "font-semibold text-sm text-white"
+                        "font-semibold text-sm mth-ink-primary"
                     )
                 ui.button(icon="close", on_click=dialog.close).props(
                     "dense flat round size=sm"
-                )
+                ).classes("mth-ink-muted")
 
-            total_prompt = (
-                turn.uncached_input_tokens
-                + turn.cache_read_tokens
-                + turn.cache_write_tokens
-            )
-            cache_hit = (
-                round((turn.cache_read_tokens / total_prompt) * 100.0, 1)
-                if total_prompt > 0
-                else None
-            )
-            cache_hit_str = f"{cache_hit}%" if cache_hit is not None else "N/A"
-
-            with ui.column().classes("w-full gap-2 text-xs font-mono"):
-                if turn.model_name:
-                    MthTurnUsageDialog._render_row(
-                        "Model", turn.model_name, "text-blue-400"
-                    )
-                MthTurnUsageDialog._render_row(
-                    "Total Tokens", f"{turn.tokens_used:,}", "text-emerald-400"
-                )
-                MthTurnUsageDialog._render_row(
-                    "Cache Hit Ratio", cache_hit_str, "text-emerald-300"
-                )
-                MthTurnUsageDialog._render_row(
-                    "Uncached Input", f"{turn.uncached_input_tokens:,}"
-                )
-                MthTurnUsageDialog._render_row(
-                    "Cache Read", f"{turn.cache_read_tokens:,}"
-                )
-                MthTurnUsageDialog._render_row(
-                    "Cache Write", f"{turn.cache_write_tokens:,}"
-                )
-                MthTurnUsageDialog._render_row(
-                    "Output Tokens", f"{turn.output_tokens:,}"
-                )
+            MthTurnUsageDialog.render_rows(turn)
         dialog.open()
 
     @staticmethod
-    def _render_row(label: str, value: str, value_cls: str = "text-slate-200") -> None:
+    def render_rows(turn: MthTurnItem) -> None:
+        total_prompt = (
+            turn.uncached_input_tokens
+            + turn.cache_read_tokens
+            + turn.cache_write_tokens
+        )
+        cache_hit = (
+            round((turn.cache_read_tokens / total_prompt) * 100.0, 1)
+            if total_prompt > 0
+            else None
+        )
+        cache_hit_str = f"{cache_hit}%" if cache_hit is not None else "N/A"
+        with ui.column().classes("w-full gap-1.5 text-xs mth-font-mono"):
+            if turn.model_name:
+                MthTurnUsageDialog._render_row(
+                    "Model", turn.model_name, "mth-ink-accent"
+                )
+            MthTurnUsageDialog._render_row(
+                "Total Tokens", f"{turn.tokens_used:,}", "mth-ink-pass"
+            )
+            MthTurnUsageDialog._render_row(
+                "Cache Hit Ratio", cache_hit_str, "mth-ink-pass"
+            )
+            MthTurnUsageDialog._render_row(
+                "Uncached Input", f"{turn.uncached_input_tokens:,}"
+            )
+            MthTurnUsageDialog._render_row("Cache Read", f"{turn.cache_read_tokens:,}")
+            MthTurnUsageDialog._render_row(
+                "Cache Write", f"{turn.cache_write_tokens:,}"
+            )
+            MthTurnUsageDialog._render_row("Output Tokens", f"{turn.output_tokens:,}")
+
+    @staticmethod
+    def _render_row(label: str, value: str, value_cls: str = "mth-ink-primary") -> None:
         with ui.row().classes(
-            "w-full justify-between items-center py-1 border-b border-[#1c202e]"
+            "w-full justify-between items-center py-0.5 border-b mth-border-seam"
         ):
-            ui.label(label).classes("text-slate-400")
+            ui.label(label).classes("mth-ink-secondary font-sans")
             ui.label(value).classes(f"font-semibold {value_cls}")
 
 
 class MthUserBubble(ui.column):
-    """Right-aligned user prompt directive with clock and action toolbar."""
+    """Right-aligned user prompt bubble with hover copy/fork/edit actions."""
 
     def __init__(
         self,
@@ -113,58 +118,42 @@ class MthUserBubble(ui.column):
         self.on_copy = on_copy
         self.on_fork = on_fork
         self.on_edit = on_edit
-        self.classes("w-full items-end gap-1.5 group")
+        self.classes("w-full items-end gap-1 group")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
-            # Main prompt card
             with ui.card().classes(
-                "bg-[#1c202e] border border-[#2c3345] text-slate-100 px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[85%] text-sm shadow-md"
+                "mth-bubble-user px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[85%] text-sm shadow-none"
             ):
                 ui.label(self.turn.user_text).classes(
-                    "leading-relaxed whitespace-pre-wrap"
+                    "leading-relaxed whitespace-pre-wrap mth-ink-primary"
                 )
 
-            # Action Toolbar below bubble (Timestamp, Copy, Fork, Edit)
             with ui.row().classes(
-                "items-center gap-1 text-[11px] font-mono text-slate-500 opacity-60 group-hover:opacity-100 transition-opacity pr-1"
+                "items-center gap-1 text-[11px] mth-font-mono mth-ink-muted opacity-70 group-hover:opacity-100 transition-opacity pr-1"
             ):
                 clock_text = format_clock_time(self.turn.created_at)
                 if clock_text:
                     ui.label(clock_text).classes("mr-1 text-[10px]")
 
-                btn_copy = (
-                    ui.button(icon="content_copy", on_click=self._handle_copy)
-                    .props("dense flat round size=xs")
-                    .classes("text-slate-400 hover:text-white")
-                )
-                with btn_copy:
-                    ui.tooltip("Copy prompt").classes("text-xs")
+                ui.button(icon="content_copy", on_click=self._handle_copy).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted hover:mth-ink-primary").tooltip("Copy prompt")
 
                 if self.on_fork:
-                    btn_fork = (
-                        ui.button(
-                            icon="fork_right",
-                            on_click=self._handle_fork,
-                        )
-                        .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
+                    ui.button(icon="fork_right", on_click=self._handle_fork).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Fork session at this turn"
                     )
-                    with btn_fork:
-                        ui.tooltip("Fork session at this turn").classes("text-xs")
 
                 if self.on_edit:
-                    btn_edit = (
-                        ui.button(
-                            icon="edit",
-                            on_click=self._handle_edit,
-                        )
-                        .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
+                    ui.button(icon="edit", on_click=self._handle_edit).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Edit prompt in composer"
                     )
-                    with btn_edit:
-                        ui.tooltip("Edit prompt in composer").classes("text-xs")
 
     def _handle_copy(self) -> None:
         try:
@@ -201,37 +190,37 @@ class MthReasoningRow(ui.expansion):
         self.is_running = is_running
         self.thoughts: list[str] = [initial_thought] if initial_thought else []
 
-        self.classes(
-            "w-full text-xs text-amber-400 bg-[#11131a] border border-[#232736] rounded-xl transition-all"
-        )
+        self.classes("w-full text-xs mth-ink-warn mth-elevated rounded-xl shadow-none")
         self._build_header_and_body()
 
     def _build_header_and_body(self) -> None:
         with self:
             with ui.row().classes(
-                "w-full items-center justify-between pb-1 text-slate-400"
+                "w-full items-center justify-between pb-1 mth-ink-secondary"
             ):
                 with ui.row().classes("items-center gap-1.5 overflow-hidden flex-grow"):
-                    self.status_dot = ui.element("div").classes(
-                        f"w-2 h-2 rounded-full {'bg-amber-400 animate-pulse' if self.is_running else 'bg-amber-600'} shrink-0"
+                    self.status_dot = (
+                        ui.element("div")
+                        .classes(
+                            f"w-2 h-2 rounded-full {'animate-pulse' if self.is_running else ''} shrink-0"
+                        )
+                        .style("background: var(--mg-status-warn-fg);")
                     )
                     self.preview_label = ui.label("").classes(
-                        "text-[11px] text-slate-400 italic truncate max-w-[70%]"
+                        "text-[11px] mth-ink-secondary italic truncate max-w-[70%]"
                     )
                 with ui.row().classes("items-center gap-1 shrink-0"):
-                    self.duration_badge = ui.badge("0.0s", color="amber-9").classes(
-                        "font-mono text-[10px]"
+                    self.duration_badge = ui.label("0.0s").classes(
+                        "mth-font-mono text-[10px] mth-recessed mth-ink-warn px-1.5 py-0.5 rounded"
                     )
-                    btn_copy = (
-                        ui.button(icon="content_copy", on_click=self._handle_copy)
-                        .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
+                    ui.button(icon="content_copy", on_click=self._handle_copy).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Copy deliberation"
                     )
-                    with btn_copy:
-                        ui.tooltip("Copy deliberation").classes("text-xs")
 
             self.body_label = ui.label("").classes(
-                "font-mono text-xs text-slate-300 p-2 whitespace-pre-wrap leading-relaxed bg-[#0c0d12] rounded border border-[#1e2230]"
+                "mth-font-mono text-xs mth-ink-primary p-2 whitespace-pre-wrap leading-relaxed mth-recessed rounded-lg"
             )
         self._refresh()
 
@@ -246,13 +235,11 @@ class MthReasoningRow(ui.expansion):
         if not running and self.start_time is not None:
             elapsed = time.time() - self.start_time
             self.duration_badge.set_text(f"{elapsed:.1f}s")
-            self.status_dot.classes(
-                replace="w-2 h-2 rounded-full bg-amber-600 shrink-0"
-            )
+            self.status_dot.classes(replace="w-2 h-2 rounded-full shrink-0")
         elif running:
             self.start_time = time.time()
             self.status_dot.classes(
-                replace="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"
+                replace="w-2 h-2 rounded-full animate-pulse shrink-0"
             )
         self._refresh()
 
@@ -291,41 +278,39 @@ class MthDeliverablesCard(ui.card):
         super().__init__()
         self.deliverables = deliverables
         self.on_open_deliverable = on_open_deliverable
-        self.classes(
-            "w-full bg-[#11131a] border border-[#232736] rounded-2xl p-3 gap-1.5 my-1"
-        )
+        self.classes("w-full mth-elevated rounded-2xl p-3 gap-1.5 my-1 shadow-none")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
             with ui.row().classes("w-full items-center justify-between pb-1"):
                 with ui.row().classes("items-center gap-1.5"):
-                    ui.icon("difference", size="14px").classes("text-blue-400")
+                    ui.icon("difference", size="14px").classes("mth-ink-accent")
                     ui.label(f"Changed files ({len(self.deliverables)})").classes(
-                        "text-xs font-semibold text-slate-200"
+                        "text-xs font-semibold mth-ink-primary"
                     )
             for item in self.deliverables:
                 with (
                     ui.row()
                     .classes(
-                        "w-full items-center justify-between px-2 py-1.5 rounded-lg hover:bg-[#1a1f2c] cursor-pointer transition-colors"
+                        "w-full items-center justify-between px-2 py-1.5 rounded-xl mth-row-hover cursor-pointer"
                     )
                     .on("click", lambda _, d=item: self._open(d))
                 ):
                     with ui.row().classes("items-center gap-2 overflow-hidden"):
                         ui.icon("description", size="14px").classes(
-                            "text-slate-400 shrink-0"
+                            "mth-ink-muted shrink-0"
                         )
                         ui.label(item.file_path).classes(
-                            "font-mono text-xs text-slate-200 truncate"
+                            "mth-font-mono text-xs mth-ink-primary truncate"
                         )
                     with ui.row().classes(
-                        "items-center gap-1 shrink-0 font-mono text-[10px]"
+                        "items-center gap-1 shrink-0 mth-font-mono text-[10px]"
                     ):
                         if item.added_lines > 0:
-                            ui.label(f"+{item.added_lines}").classes("text-emerald-400")
+                            ui.label(f"+{item.added_lines}").classes("mth-ink-pass")
                         if item.removed_lines > 0:
-                            ui.label(f"-{item.removed_lines}").classes("text-rose-400")
+                            ui.label(f"-{item.removed_lines}").classes("mth-ink-danger")
 
     def _open(self, item: MthDeliverableItem) -> None:
         if self.on_open_deliverable:
@@ -333,7 +318,7 @@ class MthDeliverablesCard(ui.card):
 
 
 class MthAssistantBubble(ui.column):
-    """Assistant output prose container with code highlighting and actions toolbar."""
+    """Assistant output container with GFM Markdown and DSH completed-turn footer."""
 
     def __init__(
         self,
@@ -355,37 +340,28 @@ class MthAssistantBubble(ui.column):
             self.markdown = ui.markdown(
                 self.turn.assistant_text,
                 extras=["fenced-code-blocks", "tables"],
-            ).classes("w-full text-sm leading-relaxed text-slate-200")
+            ).classes("mth-markdown w-full text-sm leading-relaxed")
 
-            # Assistant Action Toolbar (Timestamp, Copy, Fork, Feedback, Usage)
             with ui.row().classes(
-                "items-center gap-2 text-[11px] font-mono text-slate-500 opacity-60 group-hover:opacity-100 transition-opacity pt-1 pl-1"
+                "items-center gap-1.5 text-[11px] mth-font-mono mth-ink-muted opacity-75 group-hover:opacity-100 transition-opacity pt-1 pl-0.5"
             ):
                 clock_text = format_clock_time(self.turn.created_at)
                 if clock_text:
                     ui.label(clock_text).classes("text-[10px]")
 
-                btn_copy = (
-                    ui.button(icon="content_copy", on_click=self._handle_copy)
-                    .props("dense flat round size=xs")
-                    .classes("text-slate-400 hover:text-white")
+                ui.button(icon="content_copy", on_click=self._handle_copy).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                    "Copy response"
                 )
-                with btn_copy:
-                    ui.tooltip("Copy response").classes("text-xs")
 
                 if self.on_fork:
-                    btn_fork = (
-                        ui.button(
-                            icon="fork_right",
-                            on_click=self._handle_fork,
-                        )
-                        .props("dense flat round size=xs")
-                        .classes("text-slate-400 hover:text-white")
+                    ui.button(icon="fork_right", on_click=self._handle_fork).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Fork session at this turn"
                     )
-                    with btn_fork:
-                        ui.tooltip("Fork session at this turn").classes("text-xs")
 
-                # Feedback buttons (Like / Dislike)
                 self.like_btn = (
                     ui.button(
                         icon="thumb_up",
@@ -393,9 +369,9 @@ class MthAssistantBubble(ui.column):
                     )
                     .props("dense flat round size=xs")
                     .classes(
-                        "text-emerald-400"
+                        "mth-ink-pass"
                         if self.turn.feedback == "like"
-                        else "text-slate-400 hover:text-emerald-400"
+                        else "mth-ink-muted hover:mth-ink-pass"
                     )
                 )
                 with self.like_btn:
@@ -408,9 +384,9 @@ class MthAssistantBubble(ui.column):
                     )
                     .props("dense flat round size=xs")
                     .classes(
-                        "text-rose-400"
+                        "mth-ink-danger"
                         if self.turn.feedback == "dislike"
-                        else "text-slate-400 hover:text-rose-400"
+                        else "mth-ink-muted hover:mth-ink-danger"
                     )
                 )
                 with self.dislike_btn:
@@ -418,14 +394,19 @@ class MthAssistantBubble(ui.column):
 
                 if self.turn.tokens_used > 0:
                     with (
-                        ui.button(on_click=lambda: MthTurnUsageDialog.show(self.turn))
+                        ui.button()
                         .props("dense flat no-caps size=xs")
                         .classes(
-                            "text-[10px] font-mono text-emerald-400 hover:text-emerald-300 bg-[#161922] px-2 py-0.5 rounded border border-[#232736]"
+                            "text-[10px] mth-font-mono mth-ink-pass mth-recessed px-2 py-0.5 rounded-lg"
                         )
                     ):
                         ui.icon("storage", size="12px").classes("mr-1")
                         ui.label(f"{self.turn.tokens_used:,} tok")
+                        with ui.menu().classes("mth-menu-surface p-3 min-w-[270px]"):
+                            ui.label("Turn Token Accounting").classes(
+                                "text-xs font-semibold mth-ink-primary pb-1.5 mb-1 border-b mth-border-seam w-full"
+                            )
+                            MthTurnUsageDialog.render_rows(self.turn)
 
     def set_content(self, text: str) -> None:
         """Update markdown content."""
@@ -439,14 +420,14 @@ class MthAssistantBubble(ui.column):
     def _handle_feedback(self, rating: str) -> None:
         self.turn.feedback = None if self.turn.feedback == rating else rating
         self.like_btn.classes(
-            replace="text-emerald-400"
+            replace="mth-ink-pass"
             if self.turn.feedback == "like"
-            else "text-slate-400 hover:text-emerald-400"
+            else "mth-ink-muted hover:mth-ink-pass"
         )
         self.dislike_btn.classes(
-            replace="text-rose-400"
+            replace="mth-ink-danger"
             if self.turn.feedback == "dislike"
-            else "text-slate-400 hover:text-rose-400"
+            else "mth-ink-muted hover:mth-ink-danger"
         )
         if self.on_feedback and self.turn.feedback is not None:
             self.on_feedback(self.turn.turn_id, self.turn.feedback)
@@ -485,22 +466,22 @@ class MthCompactionItem(ui.row):
     def _build_ui(self) -> None:
         with self:
             with ui.expansion("Context Compaction", icon="compress").classes(
-                "w-full max-w-2xl text-xs text-blue-400 bg-[#11131a] border border-[#232736] rounded-xl shadow-sm"
+                "w-full max-w-2xl text-xs mth-ink-accent mth-elevated rounded-xl shadow-none"
             ):
                 with ui.row().classes(
-                    "w-full items-center justify-between pb-1 text-slate-400 text-[11px] font-mono"
+                    "w-full items-center justify-between pb-1 mth-ink-secondary text-[11px] mth-font-mono"
                 ):
                     if self.folded_count > 0:
                         ui.label(
                             f"Folded {self.folded_count} turns into durable checkpoint"
                         )
                     if self.tokens_saved > 0:
-                        ui.badge(
-                            f"Saved {self.tokens_saved:,} tokens", color="blue-9"
-                        ).classes("text-[10px]")
+                        ui.label(f"Saved {self.tokens_saved:,} tokens").classes(
+                            "text-[10px] mth-recessed mth-ink-accent px-2 py-0.5 rounded"
+                        )
 
                 ui.markdown(self.summary).classes(
-                    "font-mono text-xs text-slate-300 p-2 whitespace-pre-wrap"
+                    "mth-markdown mth-font-mono text-xs p-2 whitespace-pre-wrap"
                 )
 
 
@@ -517,20 +498,20 @@ class MthRunningTail(ui.row):
     def _build_ui(self) -> None:
         self.clear()
         with self:
-            ui.element("div").classes("flex-grow border-b border-[#232736]/60")
+            ui.element("div").classes("flex-grow border-b mth-border-seam")
             with ui.row().classes(
-                "items-center gap-2 bg-[#161922] border border-[#262b3a] rounded-full px-3 py-1 shadow-md"
+                "items-center gap-2 mth-elevated rounded-full px-3 py-1"
             ):
-                ui.element("div").classes(
-                    "w-2 h-2 rounded-full bg-blue-500 animate-pulse"
+                ui.element("div").classes("w-2 h-2 rounded-full animate-pulse").style(
+                    "background: var(--mg-accent-primary);"
                 )
                 self.label = ui.label(self.status_label).classes(
-                    "font-mono text-xs text-blue-300 font-medium"
+                    "mth-font-mono text-xs mth-ink-accent font-medium"
                 )
                 self.timer_label = ui.label("0.0s").classes(
-                    "font-mono text-[10px] text-slate-400"
+                    "mth-font-mono text-[10px] mth-ink-muted"
                 )
-            ui.element("div").classes("flex-grow border-b border-[#232736]/60")
+            ui.element("div").classes("flex-grow border-b mth-border-seam")
 
     def update_label(self, label: str) -> None:
         """Update current status text."""
@@ -550,7 +531,7 @@ class MthTurnNavigator(ui.column):
         super().__init__()
         self.on_jump_to_turn = on_jump_to_turn
         self.classes(
-            "absolute left-2 top-8 z-20 flex flex-col gap-1.5 p-1 bg-[#11131a]/80 backdrop-blur-md border border-[#232736]/60 rounded-full"
+            "absolute left-2 top-8 z-20 flex flex-col gap-1.5 p-1 mth-elevated rounded-full"
         )
         self.turn_marks: list[tuple[str, str]] = []
 
@@ -567,57 +548,96 @@ class MthTurnNavigator(ui.column):
                 ui.button(on_click=on_click_callback)
                 .props("dense round flat size=xs")
                 .classes(
-                    "w-6 h-6 text-[10px] font-mono text-slate-400 hover:text-white hover:bg-[#232736] rounded-full"
+                    "w-6 h-6 text-[10px] mth-font-mono mth-ink-secondary mth-row-hover rounded-full"
                 )
             )
             with btn:
                 ui.label(str(len(self.turn_marks)))
-                ui.tooltip(f"Turn {len(self.turn_marks)}: {summary[:40]}...").classes(
+                ui.tooltip(f"Turn {len(self.turn_marks)}: {summary[:40]}").classes(
                     "text-xs"
                 )
 
 
 class MthTrajectoryView(ui.column):
-    """Turn-aware Trajectory event ledger matching DSH ui-trajectory."""
+    """DSH-parity Trajectory Explorer with Filter Chips & 3-Lane Swimlane (Input / Model / Tools)."""
 
     def __init__(self, entries: list[MthTrajectoryEntry] | None = None) -> None:
         super().__init__()
         self.entries: list[MthTrajectoryEntry] = list(entries or [])
         self.search_query: str = ""
+        self.kind_filter: str = "all"  # "all" | "turns" | "calls" | "subcalls"
         self.classes("w-full flex-grow overflow-hidden flex flex-col px-6 py-4 gap-3")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
-            # Toolbar
             with ui.row().classes(
-                "w-full max-w-4xl mx-auto items-center justify-between gap-2 pb-2 border-b border-[#232736]"
+                "w-full max-w-4xl mx-auto items-center justify-between gap-3 pb-2 border-b mth-border-seam flex-wrap"
             ):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("timeline", size="18px").classes("text-blue-400")
-                    ui.label("Session Trajectory").classes(
-                        "text-sm font-semibold text-white"
+                    ui.icon("timeline", size="18px").classes("mth-ink-accent")
+                    ui.label("Trajectory").classes(
+                        "text-sm font-semibold mth-ink-primary"
                     )
-                    self.count_badge = ui.badge(
-                        str(len(self.entries)), color="blue-9"
-                    ).classes("font-mono text-[10px]")
+                    self.count_badge = ui.label(str(len(self.entries))).classes(
+                        "mth-font-mono text-[10px] mth-recessed mth-ink-accent px-2 py-0.5 rounded-full"
+                    )
+
+                with ui.row().classes("items-center gap-1"):
+                    self.filter_buttons: dict[str, ui.button] = {}
+                    for fkey, flabel in (
+                        ("all", "All"),
+                        ("turns", "Turns"),
+                        ("calls", "Calls"),
+                        ("subcalls", "Subcalls"),
+                    ):
+                        btn = (
+                            ui.button(
+                                flabel,
+                                on_click=lambda _, k=fkey: self._set_filter(k),
+                            )
+                            .props("dense flat no-caps size=xs")
+                            .classes(
+                                "px-2.5 py-1 rounded-xl text-xs "
+                                + (
+                                    "mth-row-selected border mth-ink-primary font-semibold"
+                                    if self.kind_filter == fkey
+                                    else "mth-ink-secondary mth-row-hover"
+                                )
+                            )
+                        )
+                        self.filter_buttons[fkey] = btn
+
                 with ui.row().classes(
-                    "items-center gap-1.5 bg-[#11131a] border border-[#232736] rounded-lg px-2 py-0.5 w-64"
+                    "items-center gap-1.5 mth-recessed rounded-xl px-2.5 py-0.5 w-60"
                 ):
-                    ui.icon("search", size="14px").classes("text-slate-500")
+                    ui.icon("search", size="14px").classes("mth-ink-muted")
                     self.search_input = (
-                        ui.input(placeholder="Filter events...")
+                        ui.input(placeholder="Search trajectory...")
                         .props("dense borderless")
-                        .classes("flex-grow text-xs font-mono text-slate-200")
+                        .classes("flex-grow text-xs mth-font-mono")
                         .on("input", self._on_search)
                     )
 
             self.scroll_area = ui.scroll_area().classes("w-full flex-grow")
             with self.scroll_area:
                 self.list_container = ui.column().classes(
-                    "w-full max-w-4xl mx-auto gap-1.5 pb-12"
+                    "w-full max-w-4xl mx-auto gap-2 pb-12"
                 )
             self._render_entries()
+
+    def _set_filter(self, kind: str) -> None:
+        self.kind_filter = kind
+        for fkey, btn in self.filter_buttons.items():
+            btn.classes(
+                replace="px-2.5 py-1 rounded-xl text-xs "
+                + (
+                    "mth-row-selected border mth-ink-primary font-semibold"
+                    if fkey == self.kind_filter
+                    else "mth-ink-secondary mth-row-hover"
+                )
+            )
+        self._render_entries()
 
     def _on_search(self, _e: Any) -> None:
         self.search_query = (self.search_input.value or "").strip().lower()
@@ -635,53 +655,119 @@ class MthTrajectoryView(ui.column):
         self.count_badge.set_text(str(len(self.entries)))
         self._render_entries()
 
+    def _classify_lane(self, entry: MthTrajectoryEntry) -> str:
+        k = entry.kind.lower()
+        if "tool" in k:
+            return "Tools"
+        if "turn" in k or "user" in k or "input" in k:
+            return "Input"
+        return "Model"
+
     def _render_entries(self) -> None:
         self.list_container.clear()
         q = self.search_query
-        filtered = [
-            e
-            for e in self.entries
-            if not q
-            or q in e.kind.lower()
-            or q in e.title.lower()
-            or q in json.dumps(e.payload, default=str).lower()
-        ]
+        filtered = []
+        for e in self.entries:
+            if (
+                self.kind_filter == "turns"
+                and "turn" not in e.kind
+                and "text" not in e.kind
+            ):
+                continue
+            if self.kind_filter == "calls" and "tool" not in e.kind:
+                continue
+            if (
+                self.kind_filter == "subcalls"
+                and "sub" not in e.kind
+                and "agent" not in e.title.lower()
+            ):
+                continue
+            if (
+                q
+                and q not in e.kind.lower()
+                and q not in e.title.lower()
+                and q not in json.dumps(e.payload, default=str).lower()
+            ):
+                continue
+            filtered.append(e)
+
         with self.list_container:
             if not filtered:
                 with ui.column().classes(
-                    "w-full items-center justify-center py-12 text-slate-500 gap-1"
+                    "w-full items-center justify-center py-12 mth-ink-muted gap-1.5"
                 ):
-                    ui.icon("timeline", size="32px").classes("text-slate-600")
+                    ui.icon("timeline", size="32px")
                     ui.label("No trajectory events recorded yet.").classes(
-                        "text-xs font-mono"
+                        "text-xs mth-font-mono"
                     )
                 return
+
+            # Visual 3-Lane Swimlane Timeline (Input / Model / Tools)
+            lane_colors = {
+                "Input": "var(--mg-accent-solar)",
+                "Model": "var(--mg-accent-primary)",
+                "Tools": "var(--mg-status-pass-fg)",
+            }
+            with ui.card().classes(
+                "w-full mth-elevated rounded-2xl p-3 gap-2 shadow-none"
+            ):
+                with ui.row().classes("w-full items-center justify-between"):
+                    ui.label("Execution Swimlane").classes(
+                        "text-xs font-semibold mth-ink-primary"
+                    )
+                    ui.label(f"{len(filtered)} spans").classes(
+                        "text-[11px] mth-font-mono mth-ink-muted"
+                    )
+                for lane in ("Input", "Model", "Tools"):
+                    lane_events = [
+                        e for e in filtered if self._classify_lane(e) == lane
+                    ]
+                    with ui.row().classes("w-full items-center gap-2 flex-nowrap"):
+                        ui.label(lane).classes(
+                            "w-12 text-[11px] mth-ink-secondary shrink-0 font-medium"
+                        )
+                        with ui.row().classes(
+                            "flex-grow h-4 mth-recessed rounded-md px-1 items-center gap-1 overflow-hidden"
+                        ):
+                            for ev in lane_events[:36]:
+                                bar = (
+                                    ui.element("div")
+                                    .classes(
+                                        "h-2.5 flex-grow rounded-sm min-w-[6px] max-w-[36px]"
+                                    )
+                                    .style(f"background: {lane_colors[lane]};")
+                                )
+                                with bar:
+                                    ui.tooltip(f"#{ev.seq} {ev.kind}: {ev.title}")
+                        ui.label(str(len(lane_events))).classes(
+                            "w-7 text-right mth-font-mono text-[10px] mth-ink-muted shrink-0"
+                        )
+
             for entry in filtered:
-                badge_color = (
-                    "blue-9"
-                    if "tool" in entry.kind
-                    else ("emerald-9" if "text" in entry.kind else "grey-8")
-                )
+                lane = self._classify_lane(entry)
                 with ui.expansion(
                     f"#{entry.seq}  {entry.kind}  —  {entry.title}",
                     icon="data_object",
                 ).classes(
-                    "w-full bg-[#11131a] border border-[#232736] rounded-xl text-xs font-mono text-slate-200"
+                    "w-full mth-elevated rounded-xl text-xs mth-font-mono mth-ink-primary shadow-none"
                 ):
                     with ui.row().classes("items-center gap-2 pb-1"):
-                        ui.badge(entry.kind, color=badge_color).classes("text-[10px]")
+                        ui.label(lane).classes(
+                            "text-[10px] mth-recessed px-2 py-0.5 rounded font-semibold"
+                        ).style(f"color: {lane_colors[lane]};")
+                        ui.label(entry.kind).classes("text-[10px] mth-ink-secondary")
                         ui.label(format_clock_time(entry.timestamp)).classes(
-                            "text-[10px] text-slate-500"
+                            "text-[10px] mth-ink-muted"
                         )
                     ui.label(
                         json.dumps(entry.payload, indent=2, sort_keys=True, default=str)
                     ).classes(
-                        "w-full bg-[#090a0f] text-xs font-mono text-slate-300 p-2 rounded whitespace-pre-wrap overflow-x-auto"
+                        "w-full mth-recessed text-xs mth-font-mono mth-ink-secondary p-2 rounded-lg whitespace-pre-wrap overflow-x-auto"
                     )
 
 
 class MthTimeline(ui.element):
-    """The chronological stream of conversation turns displaying directives, deliberation, and tools."""
+    """Center chronological conversation stream matching DSH layout & Magitech Hero."""
 
     def __init__(
         self,
@@ -690,7 +776,12 @@ class MthTimeline(ui.element):
         on_feedback: Callable[[str, str], Any] | None = None,
         on_open_deliverable: Callable[[MthDeliverableItem], Any] | None = None,
         on_starter_prompt: Callable[[str], Any] | None = None,
+        on_select_workspace: Callable[[str], Any] | None = None,
+        on_select_profile: Callable[[str], Any] | None = None,
         workspace_name: str = "default",
+        active_profile: str = "default",
+        available_workspaces: list[str] | None = None,
+        work_details_mode: str = "collapsed",
     ) -> None:
         super().__init__("div")
         self.on_fork_turn = on_fork_turn
@@ -698,15 +789,22 @@ class MthTimeline(ui.element):
         self.on_feedback = on_feedback
         self.on_open_deliverable = on_open_deliverable
         self.on_starter_prompt = on_starter_prompt
+        self.on_select_workspace = on_select_workspace
+        self.on_select_profile = on_select_profile
         self.workspace_name = workspace_name
+        self.active_profile = active_profile
+        self.available_workspaces = list(available_workspaces or [workspace_name])
+        self.work_details_mode = work_details_mode
         self.classes("w-full flex-grow relative overflow-hidden flex flex-col")
 
         self.rendered_turns: dict[str, MthTurnItem] = {}
         self._turn_containers: dict[str, ui.column] = {}
+        self._work_accordions: dict[str, ui.expansion] = {}
         self._tool_containers: dict[str, ui.column] = {}
         self._tool_cards: dict[str, MthToolCard] = {}
         self._reasoning_rows: dict[str, MthReasoningRow] = {}
         self._assistant_bubbles: dict[str, MthAssistantBubble] = {}
+        self._error_containers: dict[str, ui.column] = {}
         self.running_tail: MthRunningTail | None = None
         self._hero_container: ui.column | None = None
 
@@ -714,11 +812,9 @@ class MthTimeline(ui.element):
 
     def _build_ui(self) -> None:
         with self:
-            # 1. Turn Navigator Rail (hidden until turns exist)
             self.navigator = MthTurnNavigator()
             self.navigator.set_visibility(False)
 
-            # 2. Main Scroll Area
             self.scroll_area = ui.scroll_area().classes("w-full h-full px-8 py-6")
             with self.scroll_area:
                 self.content_column = ui.column().classes(
@@ -726,46 +822,122 @@ class MthTimeline(ui.element):
                 )
                 self._render_empty_hero()
 
-            # 3. Floating "Scroll to Bottom" Button (hidden until turns exist)
             self.to_bottom_btn = (
                 ui.button(icon="keyboard_arrow_down", on_click=self.scroll_to_bottom)
-                .props("dense round unelevated color=primary")
+                .props("dense round unelevated")
                 .classes(
-                    "absolute right-6 bottom-4 z-20 shadow-lg text-white hover:scale-105 transition-transform"
+                    "mth-btn-neutral absolute right-6 bottom-4 z-20 w-8 h-8 shadow-md"
                 )
             )
             self.to_bottom_btn.set_visibility(False)
 
     def _render_empty_hero(self) -> None:
-        """Render centered DSH-parity empty hero state when a session has no turns."""
+        """Render clean DSH-parity Hero + bare Magitech Spark mark + 2 selector pills."""
         with self.content_column:
             self._hero_container = ui.column().classes(
-                "w-full items-center justify-center py-16 gap-4 text-center"
+                "w-full items-center justify-center py-20 gap-3 text-center"
             )
             with self._hero_container:
-                ui.icon("terminal", size="40px").classes("text-blue-400")
-                ui.label("What can I help you build?").classes(
-                    "text-xl font-semibold text-slate-100 tracking-tight"
+                ui.html(spark_mark_html(size=40))
+                with ui.row().classes("items-center justify-center gap-2"):
+                    ui.label("Into the Unknown").classes(
+                        "text-2xl font-semibold mth-ink-primary tracking-tight"
+                    )
+                    ui.label("Preview").classes(
+                        "text-[11px] font-medium px-2 py-0.5 rounded-full mth-recessed mth-ink-accent"
+                    )
+                ui.label("Select a workspace and operating mode to begin.").classes(
+                    "text-xs mth-ink-secondary"
                 )
-                with ui.row().classes(
-                    "items-center gap-1.5 px-3 py-1 rounded-full bg-[#161922] border border-[#232736] text-xs font-mono text-slate-400"
-                ):
-                    ui.icon("folder_open", size="14px").classes("text-amber-400")
-                    ui.label(self.workspace_name)
 
-                starters = [
-                    "Summarize this repository's architecture",
-                    "Run the test suite and inspect any failures",
-                    "Plan a refactor for the active module",
-                ]
-                with ui.row().classes("flex-wrap justify-center gap-2 pt-2"):
-                    for prompt in starters:
-                        ui.button(
-                            prompt,
-                            on_click=lambda _, p=prompt: self._handle_starter(p),
-                        ).props("dense flat no-caps size=sm").classes(
-                            "text-xs text-slate-300 bg-[#141722] hover:bg-[#1f2535] border border-[#262c3d] rounded-xl px-3 py-1.5"
+                # 2 Centered Selector Pills (Workspace + 4-Mode Dropdown) — NO starter chips
+                with ui.row().classes(
+                    "items-center justify-center gap-2 pt-2 flex-wrap"
+                ):
+                    with (
+                        ui.button()
+                        .props("dense flat no-caps size=sm")
+                        .classes(
+                            "mth-btn-neutral px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs"
                         )
+                    ):
+                        ui.icon("folder_open", size="15px").style(
+                            "color: var(--mg-accent-solar);"
+                        )
+                        ui.label(self.workspace_name).classes(
+                            "mth-ink-primary font-medium"
+                        )
+                        ui.icon("keyboard_arrow_down", size="15px").classes(
+                            "mth-ink-muted"
+                        )
+                        with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
+                            for ws in dict.fromkeys(
+                                [*self.available_workspaces, self.workspace_name]
+                            ):
+                                with ui.menu_item(
+                                    on_click=lambda _, w=ws: self._select_workspace(w)
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
+                                ):
+                                    with ui.row().classes(
+                                        "w-full items-center justify-between gap-2"
+                                    ):
+                                        ui.label(ws).classes("mth-ink-primary")
+                                        if ws == self.workspace_name:
+                                            ui.icon("check", size="14px").classes(
+                                                "mth-ink-accent"
+                                            )
+
+                    mode_titles = {key: title for key, title, _ in DEFAULT_MODE_CARDS}
+                    current_mode_title = mode_titles.get(
+                        self.active_profile, self.active_profile.title()
+                    )
+                    with (
+                        ui.button()
+                        .props("dense flat no-caps size=sm")
+                        .classes(
+                            "mth-btn-neutral px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs"
+                        )
+                    ):
+                        ui.icon("tune", size="15px").classes("mth-ink-accent")
+                        ui.label(f"{current_mode_title} mode").classes(
+                            "mth-ink-primary font-medium"
+                        )
+                        ui.icon("keyboard_arrow_down", size="15px").classes(
+                            "mth-ink-muted"
+                        )
+                        with ui.menu().classes("mth-menu-surface p-2 min-w-[260px]"):
+                            for m_key, m_title, m_desc in DEFAULT_MODE_CARDS:
+                                is_curr = self.active_profile == m_key
+                                with ui.menu_item(
+                                    on_click=lambda _, mk=m_key: self._select_profile(
+                                        mk
+                                    )
+                                ).classes("mth-row-hover rounded-xl px-3 py-2 text-xs"):
+                                    with ui.column().classes("w-full gap-0.5"):
+                                        with ui.row().classes(
+                                            "w-full items-center justify-between"
+                                        ):
+                                            ui.label(m_title).classes(
+                                                "font-semibold mth-ink-primary"
+                                            )
+                                            if is_curr:
+                                                ui.icon("check", size="14px").classes(
+                                                    "mth-ink-accent"
+                                                )
+                                        ui.label(m_desc).classes(
+                                            "text-[11px] mth-ink-secondary"
+                                        )
+
+    def _select_workspace(self, workspace: str) -> None:
+        self.workspace_name = workspace
+        if self.on_select_workspace:
+            self.on_select_workspace(workspace)
+
+    def _select_profile(self, profile: str) -> None:
+        self.active_profile = profile
+        if self.on_select_profile:
+            self.on_select_profile(profile)
 
     def _handle_starter(self, prompt: str) -> None:
         if self.on_starter_prompt:
@@ -785,16 +957,32 @@ class MthTimeline(ui.element):
             container = self._turn_containers[turn_id]
             container.run_method("scrollIntoView", {"behavior": "smooth"})
 
+    def set_work_details_mode(self, mode: str) -> None:
+        """Update DSH work-details collapse preference."""
+        self.work_details_mode = mode
+        for turn_id, acc in self._work_accordions.items():
+            if mode == "hide":
+                acc.set_visibility(False)
+            else:
+                turn = self.rendered_turns.get(turn_id)
+                has_work = bool(
+                    turn and (turn.reasoning or turn.tool_calls or turn.is_deliberating)
+                )
+                acc.set_visibility(has_work)
+                acc.value = mode == "expanded"
+
     def render_session(self, session: MthSession | None) -> None:
         """Clear and render all turns of the given session (or empty hero)."""
         self.content_column.clear()
         self.navigator.reset()
         self.rendered_turns.clear()
         self._turn_containers.clear()
+        self._work_accordions.clear()
         self._tool_containers.clear()
         self._tool_cards.clear()
         self._reasoning_rows.clear()
         self._assistant_bubbles.clear()
+        self._error_containers.clear()
         self.running_tail = None
         self._hero_container = None
         if session is not None:
@@ -808,7 +996,7 @@ class MthTimeline(ui.element):
             self.render_turn(turn)
 
     def render_turn(self, turn: MthTurnItem) -> None:
-        """Render a turn card into the timeline and register in navigator."""
+        """Render a turn card with DSH WorkDetails grouping (hidden when empty)."""
         self._hide_hero()
         self.navigator.set_visibility(True)
         self.to_bottom_btn.set_visibility(True)
@@ -822,7 +1010,7 @@ class MthTimeline(ui.element):
                     tokens_saved=turn.tokens_used,
                 )
 
-            turn_box = ui.column().classes("w-full gap-3")
+            turn_box = ui.column().classes("w-full gap-2.5")
             self._turn_containers[turn.turn_id] = turn_box
 
             with turn_box:
@@ -833,18 +1021,40 @@ class MthTimeline(ui.element):
                 )
 
                 reasoning_text = "\n".join(turn.reasoning) if turn.reasoning else ""
-                reasoning_row = MthReasoningRow(
-                    initial_thought=reasoning_text,
-                    is_running=turn.is_deliberating,
+                has_work = bool(
+                    reasoning_text or turn.tool_calls or turn.is_deliberating
                 )
-                self._reasoning_rows[turn.turn_id] = reasoning_row
+                work_label = (
+                    "Working..."
+                    if turn.is_deliberating
+                    else f"Work details ({len(turn.tool_calls)} tool{'s' if len(turn.tool_calls) != 1 else ''})"
+                )
+                work_acc = ui.expansion(
+                    work_label,
+                    icon="auto_awesome",
+                    value=self.work_details_mode == "expanded" or turn.is_deliberating,
+                ).classes("w-full mth-elevated rounded-xl text-xs shadow-none")
+                work_acc.set_visibility(has_work and self.work_details_mode != "hide")
+                self._work_accordions[turn.turn_id] = work_acc
 
-                tools_box = ui.column().classes("w-full gap-2")
-                self._tool_containers[turn.turn_id] = tools_box
-                for tool in turn.tool_calls:
-                    with tools_box:
-                        card = create_tool_card(tool)
-                        self._tool_cards[tool.call_id] = card
+                with work_acc:
+                    with ui.column().classes("w-full gap-2"):
+                        reasoning_row = MthReasoningRow(
+                            initial_thought=reasoning_text,
+                            is_running=turn.is_deliberating,
+                        )
+                        reasoning_row.set_visibility(bool(reasoning_text))
+                        self._reasoning_rows[turn.turn_id] = reasoning_row
+
+                        tools_box = ui.column().classes("w-full gap-2 empty:hidden")
+                        self._tool_containers[turn.turn_id] = tools_box
+                        for tool in turn.tool_calls:
+                            with tools_box:
+                                card = create_tool_card(tool)
+                                self._tool_cards[tool.call_id] = card
+
+                error_box = ui.column().classes("w-full gap-1 empty:hidden")
+                self._error_containers[turn.turn_id] = error_box
 
                 assistant_bubble = MthAssistantBubble(
                     turn=turn,
@@ -864,7 +1074,23 @@ class MthTimeline(ui.element):
             turn.user_text,
             lambda _, tid=turn.turn_id: self.scroll_to_turn(tid),
         )
+        self.scroll_to_bottom()
 
+    def add_error(self, turn_id: str, message: str) -> None:
+        """Render a clear inline error banner inside *turn_id*."""
+        err_box = self._error_containers.get(turn_id)
+        if err_box is None or not message:
+            return
+        with err_box:
+            with (
+                ui.row()
+                .classes(
+                    "w-full items-start gap-2 mth-recessed rounded-xl px-3 py-2 text-xs mth-ink-danger"
+                )
+                .style("border-color: var(--mg-status-danger-fg);")
+            ):
+                ui.icon("error_outline", size="16px").classes("shrink-0 mt-0.5")
+                ui.label(message).classes("mth-font-mono whitespace-pre-wrap flex-grow")
         self.scroll_to_bottom()
 
     def add_tool_call(
@@ -878,6 +1104,12 @@ class MthTimeline(ui.element):
         tools_box = self._tool_containers.get(turn_id)
         if tools_box is None:
             return None
+        work_acc = self._work_accordions.get(turn_id)
+        if work_acc is not None and self.work_details_mode != "hide":
+            work_acc.set_visibility(True)
+            turn = self.rendered_turns.get(turn_id)
+            count = len(turn.tool_calls) if turn else 1
+            work_acc.text = f"Work details ({count} tool{'s' if count != 1 else ''})"
         with tools_box:
             card = create_tool_card(tool, on_approve=on_approve, on_veto=on_veto)
             self._tool_cards[tool.call_id] = card
@@ -916,7 +1148,11 @@ class MthTimeline(ui.element):
         """Append a thought fragment to a turn's deliberation fold."""
         if turn_id in self.rendered_turns:
             self.rendered_turns[turn_id].reasoning.append(thought)
+            work_acc = self._work_accordions.get(turn_id)
+            if work_acc is not None and self.work_details_mode != "hide":
+                work_acc.set_visibility(True)
             if turn_id in self._reasoning_rows:
+                self._reasoning_rows[turn_id].set_visibility(True)
                 self._reasoning_rows[turn_id].append_thought(thought)
                 self.scroll_to_bottom()
 
@@ -924,6 +1160,17 @@ class MthTimeline(ui.element):
         """Toggle running status on a turn's deliberation fold."""
         if turn_id in self._reasoning_rows:
             self._reasoning_rows[turn_id].set_running(running)
+        work_acc = self._work_accordions.get(turn_id)
+        if work_acc is not None and not running:
+            turn = self.rendered_turns.get(turn_id)
+            count = len(turn.tool_calls) if turn else 0
+            work_acc.text = (
+                f"Work details ({count} tool{'s' if count != 1 else ''})"
+                if count > 0
+                else "Thought summary"
+            )
+            if turn and not turn.reasoning and not turn.tool_calls:
+                work_acc.set_visibility(False)
 
     def append_assistant_text(self, turn_id: str, text: str) -> None:
         """Append streaming token text to the assistant message."""

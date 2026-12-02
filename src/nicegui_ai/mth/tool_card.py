@@ -1,4 +1,6 @@
-"""Specialized Tool Card components matching the reference harness interface."""
+"""Specialized Tool Card components styled with Magitech (01 · Spark) + DSH tokens."""
+
+from __future__ import annotations
 
 import json
 from collections.abc import Callable
@@ -23,42 +25,36 @@ class MthToolCard(ui.card):
         self.on_approve = on_approve
         self.on_veto = on_veto
 
-        self.classes(
-            "w-full bg-[#11131a] border border-[#232736] rounded-lg p-3 my-2 shadow-sm text-sm"
-        )
+        self.classes("w-full mth-elevated rounded-xl p-3 my-1 text-sm shadow-none")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
-            # Header row: Tool name, status badge
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("terminal", size="xs").classes("text-[#3b82f6]")
+                    ui.icon("terminal", size="xs").classes("mth-ink-accent")
                     ui.label(self.tool_item.name).classes(
-                        "font-mono font-semibold text-slate-200"
+                        "mth-font-mono font-semibold mth-ink-primary"
                     )
 
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
                     color=self._get_status_color(),
-                ).classes("text-xs uppercase font-mono")
+                ).classes("text-[10px] uppercase mth-font-mono")
 
-            # Collapsible arguments fold
             with ui.expansion("Arguments", icon="code").classes(
-                "w-full text-xs text-slate-400 mt-1"
+                "w-full text-xs mth-ink-secondary mt-1"
             ):
                 args_text = json.dumps(self.tool_item.args, indent=2)
                 ui.code(args_text, language="json").classes(
-                    "w-full bg-[#090a0f] text-xs font-mono rounded"
+                    "w-full mth-recessed text-xs mth-font-mono rounded-lg"
                 )
 
-            # Approval Gate Controls
             self.approval_container = ui.row().classes(
                 "w-full items-center justify-end gap-2 mt-2"
             )
             self._render_approval_controls()
 
-            # Result or Error container
             self.output_container = ui.column().classes("w-full mt-2")
             self._render_output()
 
@@ -69,11 +65,11 @@ class MthToolCard(ui.card):
             case ToolExecutionStatus.AWAITING_APPROVAL:
                 return "amber-8"
             case ToolExecutionStatus.EXECUTING:
-                return "blue-7"
+                return "deep-orange-7"
             case ToolExecutionStatus.COMPLETED:
-                return "emerald-7"
+                return "teal-8"
             case ToolExecutionStatus.FAILED:
-                return "rose-7"
+                return "red-8"
 
     def _render_approval_controls(self) -> None:
         self.approval_container.clear()
@@ -83,28 +79,28 @@ class MthToolCard(ui.card):
         ):
             with self.approval_container:
                 ui.label("Authorization required:").classes(
-                    "text-xs text-amber-400 mr-auto font-mono"
+                    "text-xs mth-ink-warn mr-auto mth-font-mono"
                 )
-                ui.button("Approve", on_click=self.approve, color="positive").props(
+                ui.button("Approve", on_click=self.approve).props(
                     "dense no-caps size=sm"
-                )
-                ui.button("Veto", on_click=self.veto, color="negative").props(
+                ).classes("mth-btn-accent px-3")
+                ui.button("Veto", on_click=self.veto).props(
                     "dense no-caps flat size=sm"
-                )
+                ).classes("mth-ink-danger")
 
     def _render_output(self) -> None:
         self.output_container.clear()
         if self.tool_item.result:
             with self.output_container:
-                ui.label("Result:").classes("text-xs text-slate-400 font-mono")
+                ui.label("Result:").classes("text-xs mth-ink-secondary mth-font-mono")
                 ui.code(self.tool_item.result).classes(
-                    "w-full bg-[#090a0f] text-xs font-mono rounded p-2"
+                    "w-full mth-recessed text-xs mth-font-mono rounded-lg p-2"
                 )
         elif self.tool_item.error:
             with self.output_container:
-                ui.label("Error:").classes("text-xs text-rose-400 font-mono")
+                ui.label("Error:").classes("text-xs mth-ink-danger mth-font-mono")
                 ui.code(self.tool_item.error).classes(
-                    "w-full bg-[#1e1014] text-rose-300 text-xs font-mono rounded p-2"
+                    "w-full mth-recessed mth-ink-danger text-xs mth-font-mono rounded-lg p-2"
                 )
 
     def approve(self) -> None:
@@ -166,18 +162,18 @@ class BashToolCard(MthToolCard):
         with self:
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("terminal", size="xs").classes("text-[#3b82f6]")
+                    ui.icon("terminal", size="xs").classes("mth-ink-accent")
                     ui.label("$ " + self.command).classes(
-                        "font-mono font-semibold text-slate-200 truncate max-w-md"
+                        "mth-font-mono font-semibold mth-ink-primary truncate max-w-md"
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
                     color=self._get_status_color(),
-                ).classes("text-xs uppercase font-mono")
+                ).classes("text-[10px] uppercase mth-font-mono")
 
             if self.cwd:
                 ui.label(f"cwd: {self.cwd}").classes(
-                    "text-[11px] text-slate-500 font-mono mt-0.5"
+                    "text-[11px] mth-ink-muted mth-font-mono mt-0.5"
                 )
 
             self.approval_container = ui.row().classes(
@@ -220,21 +216,21 @@ class FileMutationToolCard(MthToolCard):
         with self:
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("description", size="xs").classes("text-[#8b5cf6]")
+                    ui.icon("description", size="xs").classes("mth-ink-accent")
                     ui.label(self.file_path).classes(
-                        "font-mono font-semibold text-slate-200 truncate"
+                        "mth-font-mono font-semibold mth-ink-primary truncate"
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
                     color=self._get_status_color(),
-                ).classes("text-xs uppercase font-mono")
+                ).classes("text-[10px] uppercase mth-font-mono")
 
             if self.diff_content:
                 with ui.expansion("View Diff", icon="difference").classes(
-                    "w-full text-xs text-slate-400 mt-2"
+                    "w-full text-xs mth-ink-secondary mt-2"
                 ):
                     ui.code(self.diff_content, language="diff").classes(
-                        "w-full bg-[#090a0f] text-xs font-mono rounded"
+                        "w-full mth-recessed text-xs mth-font-mono rounded-lg"
                     )
 
             self.approval_container = ui.row().classes(
@@ -264,35 +260,31 @@ class AskQuestionToolCard(MthToolCard):
         with self:
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("help_outline", size="xs").classes("text-[#f59e0b]")
+                    ui.icon("help_outline", size="xs").classes("mth-ink-warn")
                     ui.label("Clarification Request").classes(
-                        "font-sans font-semibold text-amber-400 text-xs uppercase"
+                        "font-semibold mth-ink-warn text-xs uppercase"
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
                     color=self._get_status_color(),
-                ).classes("text-xs uppercase font-mono")
+                ).classes("text-[10px] uppercase mth-font-mono")
 
             ui.label(self.question_text).classes(
-                "text-sm text-slate-100 font-medium my-2"
+                "text-sm mth-ink-primary font-medium my-2"
             )
 
-            # Options
             if self.options:
                 with ui.column().classes("w-full gap-1 pl-2 mb-2"):
                     for opt in self.options:
                         ui.checkbox(
                             opt,
                             on_change=lambda e, o=opt: self._handle_toggle(o, e.value),
-                        ).props("dense size=sm").classes("text-xs text-slate-300")
+                        ).props("dense size=sm").classes("text-xs mth-ink-primary")
 
-            # Custom answer input
             self.custom_input = (
                 ui.input(placeholder="Custom clarification (optional)")
-                .props("dense borderless")
-                .classes(
-                    "w-full bg-[#090a0f] text-xs font-sans rounded px-2 py-1 text-slate-200"
-                )
+                .props("dense outlined")
+                .classes("w-full text-xs mth-ink-primary")
             )
 
             with ui.row().classes("w-full justify-end mt-2"):
@@ -302,8 +294,9 @@ class AskQuestionToolCard(MthToolCard):
                         selected=self.selected_options,
                         custom=self.custom_input.value or "",
                     ),
-                    color="primary",
-                ).props("dense no-caps size=sm")
+                ).props("dense unelevated no-caps size=sm").classes(
+                    "mth-btn-accent px-3"
+                )
 
             self.approval_container = ui.row().classes(
                 "w-full items-center justify-end gap-2 mt-2"
@@ -325,7 +318,7 @@ class AskQuestionToolCard(MthToolCard):
 
 
 class ReadToolCard(MthToolCard):
-    """Specialized card for read-only inspection tools (read_file, list_directory, search)."""
+    """Specialized card for read-only inspection tools."""
 
     def __init__(
         self,
@@ -346,14 +339,14 @@ class ReadToolCard(MthToolCard):
         with self:
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("visibility", size="xs").classes("text-[#06b6d4]")
+                    ui.icon("visibility", size="xs").classes("mth-ink-pass")
                     ui.label(f"{self.tool_item.name}: {self.target_path}").classes(
-                        "font-mono font-semibold text-slate-200 truncate max-w-md"
+                        "mth-font-mono font-semibold mth-ink-primary truncate max-w-md"
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
                     color=self._get_status_color(),
-                ).classes("text-xs uppercase font-mono")
+                ).classes("text-[10px] uppercase mth-font-mono")
 
             self.approval_container = ui.row().classes(
                 "w-full items-center justify-end gap-2 mt-2"
@@ -365,7 +358,7 @@ class ReadToolCard(MthToolCard):
 
 
 class MthApprovalPanel(ui.card):
-    """Composer takeover and inline approval flow matching reference ApprovalPanel.tsx."""
+    """Composer takeover and inline approval flow."""
 
     def __init__(
         self,
@@ -386,65 +379,49 @@ class MthApprovalPanel(ui.card):
         self.answered = False
 
         self.classes(
-            "w-full bg-[#181512] border border-amber-600/40 rounded-xl p-3 shadow-lg flex flex-col gap-2.5 my-2"
-        )
+            "w-full mth-elevated rounded-2xl p-3 flex flex-col gap-2 my-1"
+        ).style("border-color: var(--mg-status-warn-fg);")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
-            # 1. Strip with StateDot and waiting label
             with ui.row().classes("w-full items-center justify-between"):
                 with ui.row().classes("items-center gap-2"):
-                    self.dot = ui.element("div").classes(
-                        "w-2 h-2 rounded-full "
-                        + (
-                            "bg-blue-400 animate-pulse"
-                            if self.answered
-                            else "bg-amber-400 animate-pulse"
+                    self.dot = (
+                        ui.element("div")
+                        .classes("w-2 h-2 rounded-full animate-pulse")
+                        .style(
+                            f"background: {'var(--mg-status-pass-fg)' if self.answered else 'var(--mg-status-warn-fg)'};"
                         )
                     )
                     self.strip_label = ui.label(
                         "Answered" if self.answered else "Waiting for approval"
-                    ).classes(
-                        "text-xs font-mono font-semibold text-amber-300 uppercase tracking-wide"
-                    )
+                    ).classes("text-xs font-semibold mth-ink-warn")
 
-                ui.badge(self.tool_name, color="amber-9").classes(
-                    "font-mono text-[10px]"
+                ui.label(self.tool_name).classes(
+                    "mth-font-mono text-[10px] mth-recessed px-2 py-0.5 rounded-full mth-ink-secondary"
                 )
 
-            # 2. Headline reason
-            ui.label(self.reason).classes("text-xs font-medium text-slate-200")
+            ui.label(self.reason).classes("text-xs font-medium mth-ink-primary")
 
-            # 3. Command detail preview (if provided)
             if self.command_detail:
                 ui.code(self.command_detail).classes(
-                    "w-full bg-[#0d0c0a] text-xs font-mono text-amber-200/90 rounded p-2 overflow-x-auto"
+                    "w-full mth-recessed text-xs mth-font-mono rounded-lg p-2 overflow-x-auto"
                 )
 
-            # 4. Action Row
             self.action_row = ui.row().classes(
                 "w-full items-center justify-end gap-2 pt-1"
             )
             with self.action_row:
                 self.reject_btn = (
-                    ui.button(
-                        "Reject",
-                        on_click=self.reject,
-                        color="negative",
-                    )
+                    ui.button("Reject", on_click=self.reject)
                     .props("dense no-caps flat size=sm")
-                    .classes("text-rose-400 hover:bg-rose-500/10 px-3")
+                    .classes("mth-btn-neutral mth-ink-danger px-3")
                 )
-
                 self.allow_btn = (
-                    ui.button(
-                        "Allow Once",
-                        on_click=self.allow,
-                        color="positive",
-                    )
+                    ui.button("Allow Once", on_click=self.allow)
                     .props("dense no-caps unelevated size=sm")
-                    .classes("bg-blue-600 hover:bg-blue-500 text-white px-3")
+                    .classes("mth-btn-accent px-4")
                 )
 
     def allow(self) -> None:
@@ -453,7 +430,7 @@ class MthApprovalPanel(ui.card):
             return
         self.answered = True
         self.strip_label.text = "Allowed"
-        self.dot.classes(remove="bg-amber-400 animate-pulse", add="bg-emerald-400")
+        self.dot.style("background: var(--mg-status-pass-fg);")
         self.reject_btn.disable()
         self.allow_btn.disable()
         if self.on_allow:
@@ -465,7 +442,7 @@ class MthApprovalPanel(ui.card):
             return
         self.answered = True
         self.strip_label.text = "Rejected"
-        self.dot.classes(remove="bg-amber-400 animate-pulse", add="bg-rose-400")
+        self.dot.style("background: var(--mg-status-danger-fg);")
         self.reject_btn.disable()
         self.allow_btn.disable()
         if self.on_reject:

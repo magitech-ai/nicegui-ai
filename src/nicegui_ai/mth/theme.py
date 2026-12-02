@@ -1,47 +1,70 @@
-"""MTH visual styling tokens, DSH-parity CSS variables, light/dark modes, and typography."""
+"""MTH visual styling tokens: Magitech (01 · Spark) palette + DSH rounded layout tokens."""
 
 from __future__ import annotations
 
 from nicegui import core, ui
 
+from .brand import favicon_data_url
+
 MTH_THEME_CSS = """
 :root {
-  /* DSH Light Theme Design Platform Tokens */
-  --dsw-alias-bg-base: #ffffff;
-  --dsw-alias-bg-layer-1: #ffffff;
-  --dsw-alias-bg-layer-2: #f8fafc;
-  --dsw-alias-bg-layer-3: #f1f5f9;
-  --dsw-specific-sidebar-fill: rgb(249, 250, 251);
-  --dsw-specific-input-major: #ffffff;
-  --dsw-specific-bubble: rgb(237, 243, 254);
-  --dsw-alias-card-fill: rgb(250, 250, 250);
-  --dsw-alias-card-hover: rgb(245, 245, 245);
-  --dsw-alias-markdown-code-block: rgb(249, 250, 251);
-  --dsw-menu-surface-fill: rgba(252, 253, 254, 0.78);
-  --dsw-menu-backdrop-filter: blur(40px) saturate(150%);
-  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.24);
+  /* Magitech (01 · Spark) Dark Theme Defaults (Carbon Obsidian) */
+  --mg-surface-canvas: #0D0C0F;
+  --mg-surface-elevated: #151319;
+  --mg-surface-recessed: #1B1821;
+  --mg-surface-seam: #2A2633;
+  --mg-border-interactive: #75707D;
+  --mg-ink-primary: #F5F2EB;
+  --mg-ink-secondary: #A19BA8;
+  --mg-ink-muted: #8C8694;
+  --mg-accent-primary: #E85D35;
+  --mg-accent-hover: #F07854;
+  --mg-ink-on-accent: #0D0C0F;
+  --mg-accent-solar: #F7C844;
+  --mg-status-pass-fg: #4AA896;
+  --mg-status-warn-fg: #F7C844;
+  --mg-status-danger-fg: #F06A6A;
+  --mg-spark-ember: #E85D35;
+  --mg-spark-solar: #F7C844;
+  --mg-spark-eye: #0D0C0F;
+  --q-primary: #E85D35 !important;
 
-  --dsw-alias-label-primary: rgb(15, 17, 21);
-  --dsw-alias-label-secondary: rgb(97, 102, 107);
-  --dsw-alias-label-tertiary: rgb(129, 133, 140);
-  --dsw-alias-label-caption: rgb(173, 178, 184);
+  /* DSH-equivalent structural aliases mapped to Magitech tokens */
+  --dsw-alias-bg-base: var(--mg-surface-canvas);
+  --dsw-alias-bg-layer-1: var(--mg-surface-elevated);
+  --dsw-alias-bg-layer-2: var(--mg-surface-recessed);
+  --dsw-alias-bg-layer-3: #221E2A;
+  --dsw-specific-sidebar-fill: var(--mg-surface-elevated);
+  --dsw-specific-input-major: var(--mg-surface-elevated);
+  --dsw-specific-bubble: var(--mg-surface-recessed);
+  --dsw-alias-card-fill: var(--mg-surface-elevated);
+  --dsw-alias-card-hover: var(--mg-surface-recessed);
+  --dsw-alias-markdown-code-block: var(--mg-surface-recessed);
+  --dsw-menu-surface-fill: rgba(21, 19, 25, 0.96);
+  --dsw-menu-backdrop-filter: blur(24px) saturate(130%);
+  --dsw-alias-bg-mask-1: rgba(13, 12, 15, 0.64);
 
-  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
-  --dsw-alias-border-l2: rgba(0, 0, 0, 0.08);
-  --dsw-alias-border-l3: rgba(0, 0, 0, 0.12);
-  --dsw-alias-border-l4: rgba(0, 0, 0, 0.16);
+  --dsw-alias-label-primary: var(--mg-ink-primary);
+  --dsw-alias-label-secondary: var(--mg-ink-secondary);
+  --dsw-alias-label-tertiary: var(--mg-ink-muted);
+  --dsw-alias-label-caption: var(--mg-ink-muted);
 
-  --dsw-alias-state-business-primary: #4176e6;
-  --dsw-alias-link: #4176e6;
-  --dsw-alias-state-success: rgb(34, 197, 94);
-  --dsw-alias-state-warn: rgb(245, 158, 11);
-  --dsw-alias-state-error: rgb(236, 19, 19);
-  --dsw-alias-state-done: rgb(124, 58, 237);
+  --dsw-alias-border-l1: rgba(255, 255, 255, 0.05);
+  --dsw-alias-border-l2: var(--mg-surface-seam);
+  --dsw-alias-border-l3: var(--mg-surface-seam);
+  --dsw-alias-border-l4: var(--mg-border-interactive);
 
-  --dsw-alias-file-diff-added-bg: rgba(34, 197, 94, 0.12);
-  --dsw-alias-file-diff-deleted-bg: rgba(239, 68, 68, 0.12);
+  --dsw-alias-state-business-primary: var(--mg-accent-primary);
+  --dsw-alias-link: var(--mg-accent-primary);
+  --dsw-alias-state-success: var(--mg-status-pass-fg);
+  --dsw-alias-state-warn: var(--mg-status-warn-fg);
+  --dsw-alias-state-error: var(--mg-status-danger-fg);
+  --dsw-alias-state-done: var(--mg-accent-solar);
 
-  /* Unified DSH Radius Scale */
+  --dsw-alias-file-diff-added-bg: rgba(74, 168, 150, 0.16);
+  --dsw-alias-file-diff-deleted-bg: rgba(240, 106, 106, 0.16);
+
+  /* Unified DSH Radius Scale (retained for rounded DSH chrome parity) */
   --dsw-radius-xs: 4px;
   --dsw-radius-sm: 8px;
   --dsw-radius-md: 12px;
@@ -50,100 +73,78 @@ MTH_THEME_CSS = """
   --dsw-radius-panel: 28px;
 
   /* Elevation Shadows */
-  --dsw-elevation-soft: 0 0 0 0.5px var(--dsw-alias-border-l2), 0 2px 8px rgba(0, 0, 0, 0.06);
-  --dsw-elevation-panel: 0 0 0 0.5px var(--dsw-alias-border-l3), 0 8px 24px rgba(0, 0, 0, 0.08);
-  --dsw-elevation-prominent: 0 0 0 0.5px var(--dsw-alias-border-l3), 0 16px 40px rgba(0, 0, 0, 0.14);
+  --dsw-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --dsw-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 28px rgba(0, 0, 0, 0.42);
+  --dsw-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 18px 44px rgba(0, 0, 0, 0.56);
 
   /* Motion & Focus */
   --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
   --dsw-focus-ring-width: 2px;
 
-  /* Typography */
-  --dsh-font-family-text-default: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --dsh-font-family-code-default: "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei";
+  /* Brand Typography */
+  --dsh-font-family-text-default: "Söhne", "Switzer", "Adwaita Sans", "Nimbus Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --dsh-font-family-code-default: "Berkeley Mono", "iA Writer Mono S", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --mth-font-size-text: 14px;
   --mth-font-size-code: 12px;
   --mth-font-size-terminal: 13px;
 
-  /* Legacy --mth-* aliases mapped to DSH tokens */
-  --mth-bg: var(--dsw-alias-bg-base);
-  --mth-surface: var(--dsw-specific-sidebar-fill);
-  --mth-card: var(--dsw-alias-card-fill);
-  --mth-card-hover: var(--dsw-alias-card-hover);
-  --mth-border: var(--dsw-alias-border-l3);
-  --mth-primary: var(--dsw-alias-state-business-primary);
-  --mth-primary-hover: #2563eb;
-  --mth-accent: var(--dsw-alias-state-done);
-  --mth-amber: var(--dsw-alias-state-warn);
-  --mth-emerald: var(--dsw-alias-state-success);
-  --mth-rose: var(--dsw-alias-state-error);
-  --mth-text-main: var(--dsw-alias-label-primary);
-  --mth-text-muted: var(--dsw-alias-label-secondary);
+  /* Backward-compatible --mth-* aliases */
+  --mth-bg: var(--mg-surface-canvas);
+  --mth-surface: var(--mg-surface-elevated);
+  --mth-card: var(--mg-surface-elevated);
+  --mth-card-hover: var(--mg-surface-recessed);
+  --mth-border: var(--mg-surface-seam);
+  --mth-primary: var(--mg-accent-primary);
+  --mth-primary-hover: var(--mg-accent-hover);
+  --mth-accent: var(--mg-accent-solar);
+  --mth-amber: var(--mg-status-warn-fg);
+  --mth-emerald: var(--mg-status-pass-fg);
+  --mth-rose: var(--mg-status-danger-fg);
+  --mth-text-main: var(--mg-ink-primary);
+  --mth-text-muted: var(--mg-ink-secondary);
   --mth-font-mono: var(--dsh-font-family-code-default);
   --mth-font-sans: var(--dsh-font-family-text-default);
 }
 
-body.body--dark,
-body[data-ds-dark-theme="true"] {
-  --dsw-alias-bg-base: rgb(21, 21, 23);
-  --dsw-alias-bg-layer-1: rgb(35, 35, 36);
-  --dsw-alias-bg-layer-2: rgb(44, 44, 46);
-  --dsw-alias-bg-layer-3: rgb(53, 54, 56);
-  --dsw-specific-sidebar-fill: rgb(27, 27, 28);
-  --dsw-specific-input-major: rgb(44, 44, 46);
-  --dsw-specific-bubble: rgb(44, 44, 46);
-  --dsw-alias-card-fill: rgb(33, 33, 35);
-  --dsw-alias-card-hover: rgb(41, 41, 43);
-  --dsw-alias-markdown-code-block: rgb(27, 27, 28);
-  --dsw-menu-surface-fill: rgba(48, 49, 54, 0.72);
-  --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.50);
-
-  --dsw-alias-label-primary: rgb(249, 250, 251);
-  --dsw-alias-label-secondary: rgb(207, 211, 214);
-  --dsw-alias-label-tertiary: rgb(173, 178, 184);
-  --dsw-alias-label-caption: rgb(129, 133, 140);
-
-  --dsw-alias-border-l1: rgba(255, 255, 255, 0.06);
-  --dsw-alias-border-l2: rgba(255, 255, 255, 0.10);
-  --dsw-alias-border-l3: rgba(255, 255, 255, 0.14);
-  --dsw-alias-border-l4: rgba(255, 255, 255, 0.20);
-
-  --dsw-alias-state-business-primary: #7aaaff;
-  --dsw-alias-link: #7aaaff;
-  --dsw-alias-state-error: rgb(242, 90, 90);
-  --dsw-alias-state-done: rgb(167, 139, 250);
-
-  --dsw-alias-file-diff-added-bg: rgba(34, 197, 94, 0.16);
-  --dsw-alias-file-diff-deleted-bg: rgba(242, 90, 90, 0.16);
-
-  --dsw-elevation-soft: 0 0 0 0.5px var(--dsw-alias-border-l2), 0 2px 8px rgba(0, 0, 0, 0.28);
-  --dsw-elevation-panel: 0 0 0 0.5px var(--dsw-alias-border-l3), 0 8px 28px rgba(0, 0, 0, 0.42);
-  --dsw-elevation-prominent: 0 0 0 0.5px var(--dsw-alias-border-l4), 0 18px 44px rgba(0, 0, 0, 0.56);
-}
-
-/* Explicit Light Theme override (wins even if Quasar keeps body--dark) */
+/* Explicit Light Theme Override (Warm Alabaster Paper) */
+body.body--light,
 body[data-ds-dark-theme="false"] {
-  --dsw-alias-bg-base: #ffffff;
-  --dsw-alias-bg-layer-1: #ffffff;
-  --dsw-alias-bg-layer-2: #f8fafc;
-  --dsw-alias-bg-layer-3: #f1f5f9;
-  --dsw-specific-sidebar-fill: rgb(249, 250, 251);
-  --dsw-specific-input-major: #ffffff;
-  --dsw-specific-bubble: rgb(237, 243, 254);
-  --dsw-alias-card-fill: rgb(250, 250, 250);
-  --dsw-alias-card-hover: rgb(245, 245, 245);
-  --dsw-alias-label-primary: rgb(15, 17, 21);
-  --dsw-alias-label-secondary: rgb(97, 102, 107);
-  --dsw-alias-label-tertiary: rgb(129, 133, 140);
-  --dsw-alias-border-l1: rgba(0, 0, 0, 0.04);
-  --dsw-alias-border-l2: rgba(0, 0, 0, 0.08);
-  --dsw-alias-border-l3: rgba(0, 0, 0, 0.12);
-  --dsw-alias-border-l4: rgba(0, 0, 0, 0.16);
+  --mg-surface-canvas: #F7F4EE;
+  --mg-surface-elevated: #EFECE4;
+  --mg-surface-recessed: #E7E3D9;
+  --mg-surface-seam: #DDD8CC;
+  --mg-border-interactive: #807A70;
+  --mg-ink-primary: #131215;
+  --mg-ink-secondary: #5B5650;
+  --mg-ink-muted: #645E57;
+  --mg-accent-primary: #B83718;
+  --mg-accent-hover: #9C2D12;
+  --mg-ink-on-accent: #F7F4EE;
+  --mg-accent-solar: #F0A824;
+  --mg-status-pass-fg: #1E6C5F;
+  --mg-status-warn-fg: #8C5A08;
+  --mg-status-danger-fg: #A62626;
+  --mg-spark-ember: #B83718;
+  --mg-spark-solar: #F0A824;
+  --mg-spark-eye: #131215;
+  --q-primary: #B83718 !important;
+
+  --dsw-alias-bg-layer-3: #DFDBD0;
+  --dsw-menu-surface-fill: rgba(239, 236, 228, 0.98);
+  --dsw-alias-bg-mask-1: rgba(19, 18, 21, 0.24);
+  --dsw-alias-border-l1: rgba(19, 18, 21, 0.05);
+  --dsw-alias-file-diff-added-bg: rgba(30, 108, 95, 0.12);
+  --dsw-alias-file-diff-deleted-bg: rgba(166, 38, 38, 0.12);
+
+  --dsw-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(19, 18, 21, 0.06);
+  --dsw-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 24px rgba(19, 18, 21, 0.10);
+  --dsw-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 16px 40px rgba(19, 18, 21, 0.16);
 }
 
-body {
-  background-color: var(--dsw-alias-bg-base) !important;
-  color: var(--dsw-alias-label-primary) !important;
+html, body {
+  --q-primary: var(--mg-accent-primary) !important;
+  background-color: var(--mg-surface-canvas) !important;
+  color: var(--mg-ink-primary) !important;
   font-family: var(--dsh-font-family-text-default) !important;
   font-size: var(--mth-font-size-text);
   overflow: hidden;
@@ -154,130 +155,247 @@ body {
 .mth-font-mono {
   font-family: var(--dsh-font-family-code-default) !important;
   font-size: var(--mth-font-size-code);
+  font-variant-numeric: tabular-nums;
 }
 
 .mth-terminal-font {
   font-family: var(--dsh-font-family-code-default) !important;
   font-size: var(--mth-font-size-terminal);
+  font-variant-numeric: tabular-nums;
 }
 
+/* Semantic surface classes (work identically in Light & Dark) */
+.mth-canvas,
 .mth-surface-base {
-  background-color: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
+  background-color: var(--mg-surface-canvas) !important;
+  color: var(--mg-ink-primary) !important;
 }
 
+.mth-sidebar,
 .mth-surface-sidebar {
-  background-color: var(--dsw-specific-sidebar-fill);
-  border-color: var(--dsw-alias-border-l2);
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border-color: var(--mg-surface-seam) !important;
 }
 
+.mth-elevated,
 .mth-surface-card {
-  background-color: var(--dsw-alias-card-fill);
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam);
   border-radius: var(--dsw-radius-lg);
 }
 
+.mth-recessed {
+  background-color: var(--mg-surface-recessed) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam);
+}
+
+.mth-bubble-user {
+  background-color: var(--mg-surface-recessed) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam);
+  border-radius: var(--dsw-radius-lg);
+}
+
+.mth-composer-box,
 .mth-surface-composer {
-  background-color: var(--dsw-specific-input-major);
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam);
   border-radius: var(--dsw-radius-panel);
   box-shadow: var(--dsw-elevation-panel);
 }
 
-.mth-menu-surface {
-  background-color: var(--dsw-menu-surface-fill) !important;
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
-  -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-lg);
+.mth-btn-neutral {
+  background-color: var(--mg-surface-recessed) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam) !important;
+  border-radius: var(--dsw-radius-md);
+  transition: background-color 140ms var(--ds-ease-in-out), border-color 140ms var(--ds-ease-in-out);
+}
+.mth-btn-neutral:hover {
+  background-color: var(--mg-surface-seam) !important;
+  border-color: var(--mg-border-interactive) !important;
+}
+
+.mth-btn-accent,
+.q-btn.mth-btn-accent,
+.q-btn.bg-primary.mth-btn-accent {
+  background-color: var(--mg-accent-primary) !important;
+  color: var(--mg-ink-on-accent) !important;
+  border: 1px solid transparent !important;
+  border-radius: var(--dsw-radius-md);
+  font-weight: 600;
+}
+.mth-btn-accent *,
+.mth-btn-accent .q-icon,
+.mth-btn-accent span,
+.q-btn.mth-btn-accent *,
+.q-btn.mth-btn-accent .q-icon,
+.q-btn.mth-btn-accent span {
+  color: var(--mg-ink-on-accent) !important;
+}
+.mth-btn-accent:hover,
+.q-btn.mth-btn-accent:hover {
+  background-color: var(--mg-accent-hover) !important;
+}
+
+.mth-btn-spread .q-btn__content {
+  width: 100% !important;
+  justify-content: space-between !important;
+}
+
+.q-btn.mth-btn-neutral,
+.q-btn.text-primary.mth-btn-neutral {
+  background-color: var(--mg-surface-recessed) !important;
+  color: var(--mg-ink-primary) !important;
+}
+
+.q-btn.text-primary.mth-ink-primary { color: var(--mg-ink-primary) !important; }
+.q-btn.text-primary.mth-ink-secondary { color: var(--mg-ink-secondary) !important; }
+.q-btn.text-primary.mth-ink-muted { color: var(--mg-ink-muted) !important; }
+.q-btn.text-primary.mth-ink-accent { color: var(--mg-accent-primary) !important; }
+.q-btn.text-primary.mth-ink-warn { color: var(--mg-status-warn-fg) !important; }
+.q-btn.text-primary.mth-ink-danger { color: var(--mg-status-danger-fg) !important; }
+.q-btn.text-primary.mth-tab-active { color: var(--mg-ink-primary) !important; }
+.q-btn.text-primary.mth-tab-idle { color: var(--mg-ink-secondary) !important; }
+
+.mth-row-hover {
+  transition: background-color 120ms var(--ds-ease-in-out);
+}
+.mth-row-hover:hover {
+  background-color: var(--mg-surface-recessed) !important;
+}
+
+.mth-row-selected {
+  background-color: var(--mg-surface-recessed) !important;
+  border-color: var(--mg-border-interactive) !important;
+}
+
+.mth-ink-primary { color: var(--mg-ink-primary) !important; }
+.mth-ink-secondary { color: var(--mg-ink-secondary) !important; }
+.mth-ink-muted { color: var(--mg-ink-muted) !important; }
+.mth-ink-accent { color: var(--mg-accent-primary) !important; }
+.mth-ink-pass { color: var(--mg-status-pass-fg) !important; }
+.mth-ink-warn { color: var(--mg-status-warn-fg) !important; }
+.mth-ink-danger { color: var(--mg-status-danger-fg) !important; }
+.mth-border-seam { border-color: var(--mg-surface-seam) !important; }
+.mth-border-interactive { border-color: var(--mg-border-interactive) !important; }
+
+.mth-tab-active {
+  color: var(--mg-ink-primary) !important;
+  border-bottom: 2px solid var(--mg-accent-primary) !important;
+  font-weight: 600;
+}
+.mth-tab-idle {
+  color: var(--mg-ink-secondary) !important;
+  border-bottom: 2px solid transparent !important;
+}
+.mth-tab-idle:hover {
+  color: var(--mg-ink-primary) !important;
+}
+
+.mth-menu-surface,
+.q-menu {
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam) !important;
+  border-radius: var(--dsw-radius-lg) !important;
+  box-shadow: var(--dsw-elevation-panel) !important;
+}
+
+.q-dialog .q-card {
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam) !important;
+  border-radius: var(--dsw-radius-xl);
+}
+.q-field__native,
+.q-field__input,
+.q-textarea .q-field__native {
+  color: var(--mg-ink-primary) !important;
+}
+.q-field__native::placeholder {
+  color: var(--mg-ink-muted) !important;
+  opacity: 1 !important;
+}
+
+/* Markdown parity (GFM tables, code blocks, links) */
+.mth-markdown {
+  color: var(--mg-ink-primary);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.mth-markdown p { margin: 0 0 0.65em 0; }
+.mth-markdown p:last-child { margin-bottom: 0; }
+.mth-markdown a { color: var(--mg-accent-primary); text-decoration: underline; }
+.mth-markdown code {
+  font-family: var(--dsh-font-family-code-default);
+  background: var(--mg-surface-recessed);
+  border: 1px solid var(--mg-surface-seam);
+  padding: 1px 5px;
+  border-radius: var(--dsw-radius-xs);
+  font-size: 0.9em;
+}
+.mth-markdown pre {
+  background: var(--mg-surface-recessed);
+  border: 1px solid var(--mg-surface-seam);
+  border-radius: var(--dsw-radius-md);
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+.mth-markdown pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.mth-markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.75em 0;
+  font-size: 13px;
+}
+.mth-markdown th,
+.mth-markdown td {
+  border: 1px solid var(--mg-surface-seam);
+  padding: 6px 10px;
+  text-align: left;
+}
+.mth-markdown th {
+  background: var(--mg-surface-recessed);
+  font-weight: 600;
 }
 
 /* Custom 5px Thin Scrollbars */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--dsw-alias-border-l3);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--dsw-alias-label-tertiary);
-}
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--mg-surface-seam); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--mg-border-interactive); }
 
 /* Keyboard Focus Ring */
 :focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width) solid var(--mg-accent-primary);
   outline-offset: 1px;
 }
 
 /* Quasar resets */
-.q-btn {
-  text-transform: none !important;
-  letter-spacing: normal !important;
-}
-.q-focus-helper {
-  display: none !important;
-}
+.q-btn { text-transform: none !important; letter-spacing: normal !important; }
+.q-focus-helper { display: none !important; }
 
-/* Light-mode bridge so dark-first Tailwind utility classes honor DSH Light tokens */
-body[data-ds-dark-theme="false"] [class*="bg-[#090a0f]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#0b0d13]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#0c0d12]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#0d0f15]"] {
-  background-color: var(--dsw-alias-bg-base) !important;
+/* Light-mode safety fallback for any legacy dark utility classes */
+body[data-ds-dark-theme="false"] .text-white,
+body[data-ds-dark-theme="false"] .text-slate-100,
+body[data-ds-dark-theme="false"] .text-slate-200 {
+  color: var(--mg-ink-primary) !important;
 }
-
-body[data-ds-dark-theme="false"] [class*="bg-[#10121b]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#11131a]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#12151e]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#141722]"] {
-  background-color: var(--dsw-specific-sidebar-fill) !important;
+body[data-ds-dark-theme="false"] .text-slate-300,
+body[data-ds-dark-theme="false"] .text-slate-400 {
+  color: var(--mg-ink-secondary) !important;
 }
-
-body[data-ds-dark-theme="false"] [class*="bg-[#161922]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#161a26]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#1a1f2c]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#1c202d]"],
-body[data-ds-dark-theme="false"] [class*="bg-[#1c202e]"] {
-  background-color: var(--dsw-alias-bg-layer-3) !important;
-}
-
-body[data-ds-dark-theme="false"] [class*="border-[#1c202e]"],
-body[data-ds-dark-theme="false"] [class*="border-[#1e2230]"],
-body[data-ds-dark-theme="false"] [class*="border-[#232736]"],
-body[data-ds-dark-theme="false"] [class*="border-[#262b3a]"],
-body[data-ds-dark-theme="false"] [class*="border-[#262c3d]"],
-body[data-ds-dark-theme="false"] [class*="border-[#2b3345]"],
-body[data-ds-dark-theme="false"] [class*="border-[#2c3345]"] {
-  border-color: var(--dsw-alias-border-l3) !important;
-}
-
-html body[data-ds-dark-theme="false"] .text-white,
-html body[data-ds-dark-theme="false"] .text-slate-100,
-html body[data-ds-dark-theme="false"] .text-slate-200 {
-  color: rgb(15, 17, 21) !important;
-}
-
-html body[data-ds-dark-theme="false"] .text-slate-300,
-html body[data-ds-dark-theme="false"] .text-slate-400 {
-  color: rgb(97, 102, 107) !important;
-}
-
-html body[data-ds-dark-theme="false"] .text-slate-500 {
-  color: rgb(129, 133, 140) !important;
-}
-
-/* Preserve white ink on primary/semantic solid buttons in light mode */
-html body[data-ds-dark-theme="false"] .bg-blue-600,
-html body[data-ds-dark-theme="false"] .bg-blue-600 *,
-html body[data-ds-dark-theme="false"] [class*="bg-[#3b82f6]"],
-html body[data-ds-dark-theme="false"] [class*="bg-[#3b82f6]"] *,
-html body[data-ds-dark-theme="false"] .bg-primary,
-html body[data-ds-dark-theme="false"] .bg-primary * {
-  color: #ffffff !important;
+body[data-ds-dark-theme="false"] .text-slate-500 {
+  color: var(--mg-ink-muted) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -320,7 +438,7 @@ def apply_font_sizes(
     code_px: int = 12,
     terminal_px: int = 13,
 ) -> None:
-    """Update dynamic DSH-parity font size CSS custom properties on the document root."""
+    """Update dynamic font size CSS custom properties on the document root."""
     t_px = max(10, min(22, int(text_px)))
     c_px = max(10, min(16, int(code_px)))
     term_px = max(10, min(20, int(terminal_px)))
@@ -337,6 +455,9 @@ def apply_font_sizes(
 
 
 def setup_mth_theme(mode: str = "dark") -> None:
-    """Inject MTH DSH-parity theme styles and configure theme mode."""
+    """Inject Magitech (01 · Spark) + DSH-parity CSS, favicon, and active theme mode."""
     apply_theme_mode(mode)
-    ui.add_head_html(f"<style>{MTH_THEME_CSS}</style>")
+    ui.add_head_html(
+        f'<link rel="icon" type="image/svg+xml" href="{favicon_data_url()}" />'
+        f"<style>{MTH_THEME_CSS}</style>"
+    )

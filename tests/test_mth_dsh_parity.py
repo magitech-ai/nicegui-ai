@@ -7,6 +7,9 @@ from pathlib import Path
 from nicegui import ui
 
 from nicegui_ai.mth import (
+    FAVICON_SVG,
+    MAGITECH_WORDMARK_SVG,
+    SPARK_MARK_SVG,
     MthApp,
     MthAppState,
     MthDeliverableItem,
@@ -27,7 +30,10 @@ from nicegui_ai.mth import (
     ToolExecutionStatus,
     apply_font_sizes,
     apply_theme_mode,
+    favicon_data_url,
     setup_mth_theme,
+    spark_lockup_html,
+    spark_mark_html,
 )
 
 
@@ -245,3 +251,64 @@ def test_mth_app_events_settings_docks_and_views() -> None:
         t2 = MthToolCallItem(call_id="c-fail", name="bash", args={"command": "false"})
         app.timeline.add_tool_call(turn.turn_id, t2)
         app.timeline.resolve_tool_call("c-fail", "boom", ToolExecutionStatus.FAILED)
+
+        # Inline shell view switching + error event rendering
+        rendered_inline: list[str] = []
+        app.set_shell_view(
+            "plugins",
+            lambda _box: rendered_inline.append("plugins"),
+        )
+        assert app.shell_view == "plugins"
+        assert rendered_inline == ["plugins"]
+        app.set_shell_view("conversation")
+        assert app.shell_view == "conversation"
+
+        app.apply_ui_event(
+            "turn-end",
+            {"reason": {"kind": "error", "failure": {"message": "Quota exceeded"}}},
+            {"seq": 6, "type": "turn/end", "payload": {"reason": {"kind": "error"}}},
+        )
+        app.apply_ui_event(
+            "error",
+            {"message": "401 Unauthorized"},
+            {
+                "seq": 7,
+                "type": "turn/error",
+                "payload": {"message": "401 Unauthorized"},
+            },
+        )
+
+        # Trajectory swimlane filter chips & composer autocomplete sources
+        app.trajectory_view.add_entry(
+            MthTrajectoryEntry(seq=7, kind="user-input", title="prompt", payload={})
+        )
+        app.trajectory_view._set_filter("turns")
+        app.trajectory_view._set_filter("calls")
+        app.trajectory_view._set_filter("subcalls")
+        app.trajectory_view._set_filter("all")
+
+        app.composer.set_autocomplete_sources(
+            files=["README.md", "pyproject.toml"],
+            sessions=["Session 1"],
+        )
+        app.composer.set_placeholder("Ask anything")
+        app.composer.input.set_value("@")
+        app.composer._handle_input_change(None)
+        app.composer._insert_reference("README.md")
+        app.composer._set_teamwork(True)
+        assert app.composer.teamwork_enabled is True
+        app.composer.show_plan_review(
+            "Refactor",
+            "Step 1",
+            on_approve=lambda: None,
+        )
+
+
+def test_magitech_brand_svgs() -> None:
+    """Verify bare Magitech Spark mark, pure-path wordmark, and favicon exports."""
+    assert 'viewBox="0 0 128 128"' in SPARK_MARK_SVG
+    assert "MAGITECH" in MAGITECH_WORDMARK_SVG
+    assert "#0D0C0F" in FAVICON_SVG
+    assert favicon_data_url().startswith("data:image/svg+xml,")
+    assert 'width="32"' in spark_mark_html(size=32)
+    assert "MAGITECH" in spark_lockup_html()
