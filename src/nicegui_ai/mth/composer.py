@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -911,14 +912,22 @@ class MthComposer(ui.column):
                     )
 
     def add_attachment(
-        self, name: str, size_bytes: int = 0, is_image: bool = False
+        self,
+        name: str,
+        size_bytes: int = 0,
+        is_image: bool = False,
+        *,
+        data_b64: str = "",
+        media_type: str = "text/plain",
     ) -> MthAttachment:
         """Add an attachment chip to the composer."""
         att = MthAttachment(
             id=str(uuid.uuid4())[:8],
             name=name,
             size_bytes=size_bytes,
+            media_type=media_type,
             is_image=is_image,
+            data_b64=data_b64,
         )
         self.attachments.append(att)
         self._render_attachments()
@@ -958,14 +967,21 @@ class MthComposer(ui.column):
             def _on_upload(e: Any) -> None:
                 name = str(getattr(e, "name", "") or "uploaded-file")
                 content = getattr(e, "content", None)
-                size = 0
+                data = b""
                 if content is not None and hasattr(content, "read"):
-                    data = content.read()
-                    size = len(data) if data else 0
+                    raw = content.read()
+                    data = raw if raw else b""
+                mime = str(getattr(e, "type", "") or "") or "application/octet-stream"
                 is_img = name.lower().endswith(
                     (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
                 )
-                self.add_attachment(name=name, size_bytes=size, is_image=is_img)
+                self.add_attachment(
+                    name=name,
+                    size_bytes=len(data),
+                    is_image=is_img,
+                    data_b64=base64.b64encode(data).decode("ascii"),
+                    media_type=mime,
+                )
                 dialog.close()
 
             ui.upload(

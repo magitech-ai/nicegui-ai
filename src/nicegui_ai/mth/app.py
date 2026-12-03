@@ -13,6 +13,7 @@ from .plugins import BUILTIN_UI_PLUGINS, MthUiPlugin, MthUiPluginRegistry
 from .session_drawer import MthSessionDrawer
 from .state import (
     MthAppState,
+    MthAttachment,
     MthDeliverableItem,
     MthDiffItem,
     MthJobItem,
@@ -192,6 +193,8 @@ class MthApp(ui.element):
         ui_bundles: tuple[MthUiBundle, ...] = (),
         enabled_ui_bundles: tuple[str, ...] = (),
         on_send_prompt: Callable[[str], Any] | None = None,
+        on_send_with_attachments: Callable[[str, list[dict[str, Any]]], Any]
+        | None = None,
         on_abort_turn: Callable[[], Any] | None = None,
         on_run_terminal_command: Callable[[str], Any] | None = None,
         on_open_settings: Callable[[], Any] | None = None,
@@ -268,6 +271,7 @@ class MthApp(ui.element):
         self.on_refresh_changes = on_refresh_changes
         self.on_terminal_interrupt = on_terminal_interrupt
         self.on_send_prompt = on_send_prompt
+        self.on_send_with_attachments = on_send_with_attachments
         self.on_abort_turn = on_abort_turn
         self.on_run_terminal_command = on_run_terminal_command
         self.on_open_settings = on_open_settings or self._open_settings_dialog
@@ -544,6 +548,7 @@ class MthApp(ui.element):
                     with self.composer_wrapper:
                         self.composer = MthComposer(
                             on_send=self._handle_send,
+                            on_send_with_attachments=self._handle_send_with_attachments,
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,
                             on_permission_change=self._handle_permission_change,
@@ -762,13 +767,19 @@ class MthApp(ui.element):
             self.state.resolve_tool_call(call_id, content, status)
             self.timeline.resolve_tool_call(call_id, content, status)
         elif kind == "approval-request":
-            call_id = str(payload.get("callId", "")) or f"appr-{seq}"
+            # The durable requestId is both the panel key and the decision key;
+            # the display-only callId stays in the raw payload.
+            decision_id = (
+                str(payload.get("requestId", ""))
+                or str(payload.get("callId", ""))
+                or f"appr-{seq}"
+            )
             tool_name = str(payload.get("name", "tool"))
             reason = str(payload.get("reason", "")) or None
             detail = str(payload.get("command", "")) or None
             digest = str(payload.get("digest", "")) or None
             self.composer.show_approval(
-                call_id=call_id,
+                call_id=decision_id,
                 tool_name=tool_name,
                 reason=reason,
                 command_detail=detail,
@@ -789,6 +800,9 @@ class MthApp(ui.element):
                     else None
                 ),
             )
+        elif kind == "approval-decided":
+            # The durable audit pair is authoritative: settle the local card.
+            self.composer.clear_approval()
         elif kind == "user-question":
             qid = str(payload.get("questionId", "")) or f"q-{seq}"
             question = str(payload.get("question", ""))
@@ -802,16 +816,17 @@ class MthApp(ui.element):
         elif kind == "plan-review":
             title = str(payload.get("title", "Execution Plan"))
             summary = str(payload.get("summary", ""))
+            plan_call_id = str(payload.get("callId", "")) or "plan"
             self.composer.show_plan_review(
                 title=title,
                 summary=summary,
                 on_approve=lambda: (
-                    self.on_approval_decision("plan", "approve")
+                    self.on_approval_decision(plan_call_id, "approve")
                     if self.on_approval_decision
                     else None
                 ),
                 on_request_changes=lambda: (
-                    self.on_approval_decision("plan", "request_changes")
+                    self.on_approval_decision(plan_call_id, "request_changes")
                     if self.on_approval_decision
                     else None
                 ),
@@ -1392,6 +1407,30 @@ class MthApp(ui.element):
         self.composer.set_running(True)
         self._sync_header_chrome()
         if self.on_send_prompt:
+            self.on_send_prompt(text)
+
+    def _handle_send_with_attachments(
+        self, text: str, attachments: list[MthAttachment]
+    ) -> None:
+        """Send a prompt with uploaded image attachments to the host."""
+        turn = self.state.add_turn(text)
+        turn.is_deliberating = True
+        self.timeline.render_turn(turn)
+        self.timeline.start_running_tail("Thinking...")
+        self.composer.set_running(True)
+        self._sync_header_chrome()
+        images = [
+            {
+                "data": att.data_b64,
+                "mediaType": att.media_type,
+                "name": att.name,
+            }
+            for att in attachments
+            if att.data_b64
+        ]
+        if self.on_send_with_attachments is not None:
+            self.on_send_with_attachments(text, images)
+        elif self.on_send_prompt is not None:
             self.on_send_prompt(text)
 
     def _handle_abort(self) -> None:
