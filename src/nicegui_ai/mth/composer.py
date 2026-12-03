@@ -235,6 +235,7 @@ class MthComposer(ui.column):
         on_queue_message: Callable[[MthQueuedMessage], Any] | None = None,
         on_send_with_attachments: Callable[[str, list[MthAttachment]], Any]
         | None = None,
+        on_export: Callable[[], Any] | None = None,
         slash_commands: list[str] | None = None,
         placeholder: str = "Ask anything, / for commands, @ for files...",
         metrics: MthSessionStats | None = None,
@@ -255,6 +256,7 @@ class MthComposer(ui.column):
         self.on_goal_change = on_goal_change
         self.on_queue_message = on_queue_message
         self.on_send_with_attachments = on_send_with_attachments
+        self.on_export = on_export
         self.last_submitted_attachments: list[MthAttachment] = []
 
         self.slash_commands = slash_commands or [
@@ -1176,6 +1178,11 @@ class MthComposer(ui.column):
         if text == "/goal":
             self.input.set_value("")
             self._open_goal_dialog()
+            return
+        if text == "/export":
+            self.input.set_value("")
+            if self.on_export is not None:
+                self.on_export()
             return
         self.input.set_value("")
         submitted_attachments = list(self.attachments)
