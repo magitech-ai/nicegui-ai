@@ -9,14 +9,13 @@ from nicegui import ui
 
 from .composer import MthComposer
 from .inspector_drawer import MthInspectorDrawer
-from .plugins import BUILTIN_UI_PLUGINS, MthUiPlugin, MthUiPluginRegistry
+from .plugins import BUILTIN_UI_PLUGINS, MthUiPluginRegistry
 from .session_drawer import MthSessionDrawer
 from .state import (
     MthAppState,
     MthDeliverableItem,
     MthDiffItem,
     MthJobItem,
-    MthSession,
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
@@ -223,11 +222,9 @@ class MthApp(ui.element):
         if animas_context is not None:
             from .plugins import builtins
 
-            def _builtin_provider(
-                ctx: Any, registry: MthUiPluginRegistry
-            ) -> tuple[MthUiPlugin, ...]:
-                del ctx, registry
-                return builtins()
+            def _builtin_provider(ctx: Any, registry: MthUiPluginRegistry) -> tuple:
+                del ctx
+                return tuple(plugin for plugin in builtins())
 
             base_bundle = MthUiBundle(
                 id="mth-base-ui",
@@ -1090,7 +1087,7 @@ class MthApp(ui.element):
         if not active or not active.turns:
             self.timeline.render_session(active)
 
-    def _status_label_and_ink(self, sess: MthSession) -> tuple[str, str]:
+    def _status_label_and_ink(self, sess) -> tuple[str, str]:
         return {
             "idle": ("Idle", "mth-ink-muted"),
             "running": ("Active", "mth-ink-accent"),

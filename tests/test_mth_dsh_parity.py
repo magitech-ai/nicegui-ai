@@ -394,7 +394,9 @@ def test_standalone_builtin_pages_do_not_offer_unbacked_actions(
         labels.append(str(text))
         return original_label(text, *args, **kwargs)
 
-    def capture_button(text: object = "", *args: object, **kwargs: object) -> object:
+    def capture_button(
+        text: object = "", *args: object, **kwargs: object
+    ) -> object:
         buttons.append(str(text))
         return original_button(text, *args, **kwargs)
 

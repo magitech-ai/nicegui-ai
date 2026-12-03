@@ -291,6 +291,13 @@ class MthReasoningRow(ui.expansion):
             elapsed = time.time() - self.start_time
             self.duration_badge.set_text(f"{elapsed:.1f}s")
 
+    def _toggle_reveal(self) -> None:
+        self._revealed = not self._revealed
+        self._text_label.set_text(
+            self.turn.user_text if self._revealed else self._masked_text
+        )
+        self._reveal_btn.set_text("Hide secret" if self._revealed else "Reveal secret")
+
     def _handle_copy(self) -> None:
         full_text = "\n".join(self.thoughts)
         try:
@@ -541,6 +548,13 @@ class MthAssistantBubble(ui.column):
                     "dense unelevated no-caps size=sm"
                 ).classes("mth-btn-accent px-3")
         dlg.open()
+
+    def _toggle_reveal(self) -> None:
+        self._revealed = not self._revealed
+        self._text_label.set_text(
+            self.turn.user_text if self._revealed else self._masked_text
+        )
+        self._reveal_btn.set_text("Hide secret" if self._revealed else "Reveal secret")
 
     def _handle_copy(self) -> None:
         try:
