@@ -25,6 +25,15 @@ from .inspector_drawer import (
     MthTerminalDock,
     generate_unified_diff,
 )
+from .plugins import (
+    BUILTIN_UI_PLUGINS,
+    UI_PLUGIN_ENTRY_POINT,
+    MthAutomationPanel,
+    MthLivesharePanel,
+    MthPluginCatalogPanel,
+    MthUiPlugin,
+    MthUiPluginRegistry,
+)
 from .session_drawer import MthSessionDrawer, MthSessionRow
 from .state import (
     MthAppState,
@@ -73,6 +82,14 @@ from .tool_card import (
     ReadToolCard,
     create_tool_card,
 )
+from .ui_bundles import (
+    UI_BUNDLE_ENTRY_POINT,
+    MthUiBundle,
+    MthUiBundleService,
+    apply_mth_ui_bundles,
+    builtin_mth_ui_bundles,
+    discover_mth_ui_bundles,
+)
 
 __all__ = [
     "AskQuestionToolCard",
@@ -83,11 +100,14 @@ __all__ = [
     "MAGITECH_WORDMARK_PATH",
     "MAGITECH_WORDMARK_SVG",
     "MTH_THEME_CSS",
+    "BUILTIN_UI_PLUGINS",
+    "UI_PLUGIN_ENTRY_POINT",
     "MthApp",
     "MthAppState",
     "MthApprovalPanel",
     "MthAssistantBubble",
     "MthAttachment",
+    "MthAutomationPanel",
     "MthCommandFastpicker",
     "MthCommandItem",
     "MthCompactionItem",
@@ -104,7 +124,9 @@ __all__ = [
     "MthInspectorDrawer",
     "MthJobItem",
     "MthJobsPanel",
+    "MthLivesharePanel",
     "MthModelSelectDialog",
+    "MthPluginCatalogPanel",
     "MthQueuedMessage",
     "MthReasoningRow",
     "MthRunningTail",
@@ -124,6 +146,10 @@ __all__ = [
     "MthToolCallItem",
     "MthTrajectoryEntry",
     "MthTrajectoryView",
+    "MthUiBundle",
+    "MthUiBundleService",
+    "MthUiPlugin",
+    "MthUiPluginRegistry",
     "MthTurnItem",
     "MthTurnNavigator",
     "MthTurnUsageDialog",
@@ -134,10 +160,14 @@ __all__ = [
     "SPARK_MARK_SVG",
     "SPARK_SOLAR_PATH",
     "ToolExecutionStatus",
+    "UI_BUNDLE_ENTRY_POINT",
     "apply_font_sizes",
     "apply_theme_mode",
+    "apply_mth_ui_bundles",
+    "builtin_mth_ui_bundles",
     "clean_first_line",
     "create_tool_card",
+    "discover_mth_ui_bundles",
     "favicon_data_url",
     "format_clock_time",
     "format_duration",

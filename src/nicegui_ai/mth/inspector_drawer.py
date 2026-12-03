@@ -9,7 +9,7 @@ from typing import Any
 
 from nicegui import core, ui
 
-from .state import MthDiffItem, MthJobItem
+from .state import MthCapabilities, MthDiffItem, MthJobItem
 
 
 class MthDiffPreview(ui.column):
@@ -19,10 +19,12 @@ class MthDiffPreview(ui.column):
         self,
         diff_item: MthDiffItem | None = None,
         on_open_tab: Callable[[str], Any] | None = None,
+        capabilities: MthCapabilities | None = None,
     ) -> None:
         super().__init__()
         self.diff_item = diff_item
         self.on_open_tab = on_open_tab
+        self.capabilities = capabilities or MthCapabilities()
         self.wrap_lines: bool = False
         self.render_markdown: bool = False
         self.classes("w-full flex-grow p-3 overflow-y-auto")
@@ -35,22 +37,29 @@ class MthDiffPreview(ui.column):
                 with ui.column().classes(
                     "w-full h-full items-center justify-center gap-3 my-auto px-2"
                 ):
-                    ui.icon("auto_awesome_mosaic", size="30px").classes(
-                        "mth-ink-accent"
-                    )
+                    ui.icon("space_dashboard", size="30px").classes("mth-ink-accent")
                     ui.label("Workspace Tools").classes(
                         "text-sm font-semibold mth-ink-primary"
                     )
                     ui.label(
-                        "Open files, launch a terminal, or monitor background tasks."
+                        "Open files, inspect diffs, preview web pages, or run commands."
                     ).classes("text-xs mth-ink-secondary text-center")
-                    guide_cards = (
+                    guide_cards_all = (
                         (
                             "files",
                             "Workspace files",
                             "Browse and preview workspace files",
                             "folder_open",
                             "Ctrl+P",
+                            True,
+                        ),
+                        (
+                            "changes",
+                            "Workspace changes",
+                            "Review modified files and unified diffs",
+                            "difference",
+                            "Diff",
+                            True,
                         ),
                         (
                             "terminal",
@@ -58,6 +67,15 @@ class MthDiffPreview(ui.column):
                             "Interactive PTY & command runner",
                             "terminal",
                             "Ctrl+`",
+                            self.capabilities.terminal,
+                        ),
+                        (
+                            "browser",
+                            "Web preview",
+                            "Sandboxed localhost & docs preview",
+                            "public",
+                            "Web",
+                            self.capabilities.browser,
                         ),
                         (
                             "jobs",
@@ -65,7 +83,13 @@ class MthDiffPreview(ui.column):
                             "Monitor and manage running tasks",
                             "work_outline",
                             "Jobs",
+                            self.capabilities.jobs,
                         ),
+                    )
+                    guide_cards = tuple(
+                        (tid, t, s, ic, b)
+                        for tid, t, s, ic, b, enabled in guide_cards_all
+                        if enabled
                     )
                     with ui.column().classes("w-full gap-2 pt-1"):
                         for tab_id, title, subtitle, icon, badge in guide_cards:
@@ -242,7 +266,7 @@ class MthFileTree(ui.column):
                     "items-center gap-1.5 overflow-hidden flex-nowrap"
                 ):
                     ui.icon("folder_open", size="16px").style(
-                        "color: var(--mg-accent-solar);"
+                        "color: var(--mg-accent-solar-text);"
                     )
                     ui.label(
                         self.current_dir.resolve().name or str(self.current_dir)
@@ -280,6 +304,12 @@ class MthFileTree(ui.column):
 
             self.tree_container = ui.column().classes("w-full gap-0.5")
             self._render_tree()
+
+    def set_workspace_root(self, workspace_root: str) -> None:
+        """Re-root the workspace file tree and refresh its contents."""
+        self.workspace_root = workspace_root
+        self.current_dir = Path(workspace_root)
+        self._build_ui()
 
     def _go_up(self) -> None:
         self.current_dir = self.current_dir.parent
@@ -359,9 +389,14 @@ class MthFileTree(ui.column):
 class MthTerminalDock(ui.column):
     """Persistent Terminal panel displaying command history and live interactive output."""
 
-    def __init__(self, on_run_command: Callable[[str], Any] | None = None) -> None:
+    def __init__(
+        self,
+        on_run_command: Callable[[str], Any] | None = None,
+        on_interrupt: Callable[[], Any] | None = None,
+    ) -> None:
         super().__init__()
         self.on_run_command = on_run_command
+        self.on_interrupt = on_interrupt
         self.history: list[tuple[str, str, int]] = []
         self.classes(
             "w-full flex-grow p-3 flex flex-col justify-between overflow-hidden"
@@ -380,6 +415,10 @@ class MthTerminalDock(ui.column):
                         "text-xs font-semibold mth-ink-primary"
                     )
                 with ui.row().classes("items-center gap-1"):
+                    if self.on_interrupt is not None:
+                        ui.button("Ctrl+C", on_click=self.on_interrupt).props(
+                            "dense flat no-caps size=xs"
+                        ).classes("text-[10px] mth-font-mono mth-ink-warn px-1.5")
                     ui.button(icon="delete_sweep", on_click=self.clear_history).props(
                         "dense flat round size=xs"
                     ).classes("mth-ink-muted hover:mth-ink-danger").tooltip(
@@ -483,7 +522,7 @@ class MthJobsPanel(ui.column):
                     "w-full items-center justify-center py-8 mth-ink-muted gap-1"
                 ):
                     ui.icon("work_outline", size="28px")
-                    ui.label("No background jobs").classes("text-xs mth-font-mono")
+                    ui.label("No background jobs").classes("text-xs")
                 return
 
             for job in self.jobs:
@@ -556,8 +595,159 @@ class MthJobsPanel(ui.column):
         self._build_ui()
 
 
+class MthChangesPanel(ui.column):
+    """Workspace changed-files panel listing modified files with line counts."""
+
+    def __init__(
+        self,
+        changes: list[MthDiffItem] | None = None,
+        on_select_change: Callable[[MthDiffItem], Any] | None = None,
+        on_refresh: Callable[[], Any] | None = None,
+    ) -> None:
+        super().__init__()
+        self.changes: list[MthDiffItem] = list(changes or [])
+        self.on_select_change = on_select_change
+        self.on_refresh = on_refresh
+        self.classes("w-full flex-grow p-3 overflow-y-auto gap-2")
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        self.clear()
+        with self:
+            with ui.row().classes(
+                "w-full items-center justify-between pb-2 border-b mth-border-seam"
+            ):
+                ui.label(f"Changed Files ({len(self.changes)})").classes(
+                    "text-xs font-semibold mth-ink-primary"
+                )
+                ui.button(
+                    icon="refresh",
+                    on_click=lambda: self.on_refresh() if self.on_refresh else None,
+                ).props("dense flat round size=xs").classes(
+                    "mth-ink-secondary"
+                ).tooltip("Refresh changes")
+
+            if not self.changes:
+                with ui.column().classes(
+                    "w-full items-center justify-center py-8 mth-ink-muted gap-1"
+                ):
+                    ui.icon("difference", size="28px")
+                    ui.label("Working tree clean").classes("text-xs")
+                return
+
+            for item in self.changes:
+                with (
+                    ui.row()
+                    .classes(
+                        "w-full items-center justify-between px-2.5 py-2 rounded-xl mth-elevated mth-row-hover cursor-pointer gap-2"
+                    )
+                    .on(
+                        "click",
+                        lambda _, d=item: (
+                            self.on_select_change(d) if self.on_select_change else None
+                        ),
+                    )
+                ):
+                    with ui.row().classes(
+                        "items-center gap-2 overflow-hidden flex-grow"
+                    ):
+                        ui.icon("description", size="14px").classes(
+                            "mth-ink-accent shrink-0"
+                        )
+                        ui.label(item.file_path).classes(
+                            "mth-font-mono text-xs mth-ink-primary truncate"
+                        )
+                    with ui.row().classes(
+                        "items-center gap-1 shrink-0 mth-font-mono text-[10px]"
+                    ):
+                        if item.added_lines > 0:
+                            ui.label(f"+{item.added_lines}").classes("mth-ink-pass")
+                        if item.removed_lines > 0:
+                            ui.label(f"-{item.removed_lines}").classes("mth-ink-danger")
+
+    def set_changes(self, changes: list[MthDiffItem]) -> None:
+        """Replace changed-files list and refresh UI."""
+        self.changes = list(changes)
+        self._build_ui()
+
+
+class MthBrowserPanel(ui.column):
+    """Sandboxed HTTP(S)/localhost preview pane (DSH ui-sidebar-browser parity)."""
+
+    def __init__(self, initial_url: str = "") -> None:
+        super().__init__()
+        self.current_url = initial_url
+        self.classes("w-full flex-grow p-3 flex flex-col gap-2 overflow-hidden")
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        self.clear()
+        with self:
+            with ui.row().classes(
+                "w-full items-center gap-1.5 pb-1.5 border-b mth-border-seam flex-nowrap"
+            ):
+                self.url_input = (
+                    ui.input(
+                        value=self.current_url,
+                        placeholder="http://127.0.0.1:3000 or https://...",
+                    )
+                    .props("dense outlined")
+                    .classes("flex-grow text-xs mth-font-mono")
+                    .on("keydown.enter", self._navigate_from_input)
+                )
+                ui.button(
+                    icon="arrow_forward", on_click=self._navigate_from_input
+                ).props("dense flat round size=xs").classes("mth-ink-accent").tooltip(
+                    "Open URL"
+                )
+                ui.button(icon="refresh", on_click=self._reload).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-secondary").tooltip("Reload preview")
+
+            self.frame_container = ui.column().classes(
+                "w-full flex-grow mth-recessed rounded-xl overflow-hidden"
+            )
+            self._render_frame()
+
+    def _navigate_from_input(self) -> None:
+        raw = str(self.url_input.value or "").strip()
+        if raw and not raw.startswith(("http://", "https://")):
+            raw = f"http://{raw}"
+        self.navigate(raw)
+
+    def _reload(self) -> None:
+        self._render_frame()
+
+    def navigate(self, url: str) -> None:
+        """Load an http(s) URL inside the sandboxed preview frame."""
+        cleaned = url.strip()
+        if cleaned and not cleaned.startswith(("http://", "https://")):
+            return
+        self.current_url = cleaned
+        self.url_input.set_value(cleaned)
+        self._render_frame()
+
+    def _render_frame(self) -> None:
+        self.frame_container.clear()
+        with self.frame_container:
+            if not self.current_url:
+                with ui.column().classes(
+                    "w-full h-full items-center justify-center mth-ink-muted gap-1 p-6"
+                ):
+                    ui.icon("public", size="28px")
+                    ui.label("Enter a localhost or HTTPS URL to preview").classes(
+                        "text-xs"
+                    )
+                return
+            ui.html(
+                f'<iframe src="{self.current_url}" sandbox="allow-scripts allow-forms allow-same-origin"'
+                ' style="width:100%;height:100%;min-height:360px;border:0;background:#fff;"></iframe>',
+                sanitize=False,
+            ).classes("w-full h-full flex-grow")
+
+
 class MthInspectorDrawer(ui.element):
-    """DSH-parity Right Sidebar (Start/Diff Preview, Workspace Files, Terminal, Jobs)."""
+    """DSH-parity Right Sidebar (Start/Diff Preview, Files, Changes, Terminal, Browser, Jobs)."""
 
     def __init__(
         self,
@@ -568,20 +758,26 @@ class MthInspectorDrawer(ui.element):
         on_run_command: Callable[[str], Any] | None = None,
         on_kill_job: Callable[[str], Any] | None = None,
         on_refresh_jobs: Callable[[], Any] | None = None,
+        on_refresh_changes: Callable[[], Any] | None = None,
+        on_terminal_interrupt: Callable[[], Any] | None = None,
+        capabilities: MthCapabilities | None = None,
     ) -> None:
         super().__init__("aside")
         self.workspace_root = workspace_root
+        self.capabilities = capabilities or MthCapabilities()
         self.active_diff = active_diff
         self.on_close = on_close
         self.on_file_select = on_file_select
         self.on_run_command = on_run_command
         self.on_kill_job = on_kill_job
         self.on_refresh_jobs = on_refresh_jobs
+        self.on_refresh_changes = on_refresh_changes
+        self.on_terminal_interrupt = on_terminal_interrupt
         self.active_tab = "diff"
         self.is_fullscreen = False
 
         self.classes(
-            "w-96 h-full mth-sidebar border-l mth-border-seam flex flex-col justify-between shrink-0 overflow-hidden"
+            "w-[420px] h-full mth-sidebar border-l mth-border-seam flex flex-col justify-between shrink-0 overflow-hidden"
         )
         self._build_ui()
 
@@ -591,7 +787,9 @@ class MthInspectorDrawer(ui.element):
             with ui.row().classes(
                 "w-full h-11 items-center justify-between px-3 border-b mth-border-seam shrink-0 flex-nowrap"
             ):
-                with ui.row().classes("items-center gap-2 flex-nowrap overflow-x-auto"):
+                with ui.row().classes(
+                    "items-center gap-1.5 flex-nowrap overflow-x-auto"
+                ):
                     first_label = (
                         Path(self.active_diff.file_path).name
                         if self.active_diff
@@ -613,10 +811,26 @@ class MthInspectorDrawer(ui.element):
                         .props("dense flat no-caps size=sm")
                         .classes("text-xs px-2 py-1 whitespace-nowrap")
                     )
+                    self.changes_btn = (
+                        ui.button(
+                            "Changes",
+                            on_click=lambda: self.set_tab("changes"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes("text-xs px-2 py-1 whitespace-nowrap")
+                    )
                     self.term_btn = (
                         ui.button(
                             "Terminal",
                             on_click=lambda: self.set_tab("terminal"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes("text-xs px-2 py-1 whitespace-nowrap")
+                    )
+                    self.browser_btn = (
+                        ui.button(
+                            "Browser",
+                            on_click=lambda: self.set_tab("browser"),
                         )
                         .props("dense flat no-caps size=sm")
                         .classes("text-xs px-2 py-1 whitespace-nowrap")
@@ -651,12 +865,21 @@ class MthInspectorDrawer(ui.element):
                 self.diff_view = MthDiffPreview(
                     diff_item=self.active_diff,
                     on_open_tab=self.set_tab,
+                    capabilities=self.capabilities,
                 )
                 self.file_tree = MthFileTree(
                     workspace_root=self.workspace_root,
                     on_file_select=self._handle_file_select,
                 )
-                self.terminal = MthTerminalDock(on_run_command=self.on_run_command)
+                self.changes_panel = MthChangesPanel(
+                    on_select_change=self.show_diff,
+                    on_refresh=self.on_refresh_changes,
+                )
+                self.terminal = MthTerminalDock(
+                    on_run_command=self.on_run_command,
+                    on_interrupt=self.on_terminal_interrupt,
+                )
+                self.browser_panel = MthBrowserPanel()
                 self.jobs_panel = MthJobsPanel(
                     on_kill_job=self.on_kill_job,
                     on_refresh=self.on_refresh_jobs,
@@ -665,29 +888,40 @@ class MthInspectorDrawer(ui.element):
             self._update_tab_visibility()
 
     def set_tab(self, tab: str) -> None:
-        """Switch active inspector tab ('diff', 'files', 'terminal', 'jobs')."""
+        """Switch active inspector tab ('diff', 'files', 'changes', 'terminal', 'browser', 'jobs')."""
         self.active_tab = tab
         self._update_tab_visibility()
+
+    def set_workspace_root(self, workspace_root: str) -> None:
+        """Update workspace root across the inspector's file tree."""
+        self.workspace_root = workspace_root
+        self.file_tree.set_workspace_root(workspace_root)
+
+    def update_changes(self, changes: list[MthDiffItem]) -> None:
+        """Update the Changes tab with current modified files."""
+        self.changes_panel.set_changes(changes)
 
     def toggle_fullscreen(self) -> bool:
         """Toggle inspector between standard docked width and fullscreen overlay."""
         self.is_fullscreen = not self.is_fullscreen
         if self.is_fullscreen:
-            self.classes(remove="w-96", add="w-full absolute inset-0 z-30")
+            self.classes(remove="w-[420px]", add="w-full absolute inset-0 z-30")
             self.expand_btn.props("icon=fullscreen_exit")
         else:
-            self.classes(remove="w-full absolute inset-0 z-30", add="w-96")
+            self.classes(remove="w-full absolute inset-0 z-30", add="w-[420px]")
             self.expand_btn.props("icon=fullscreen")
         return self.is_fullscreen
 
     def _update_tab_visibility(self) -> None:
         self.diff_view.set_visibility(self.active_tab == "diff")
         self.file_tree.set_visibility(self.active_tab == "files")
+        self.changes_panel.set_visibility(self.active_tab == "changes")
         self.terminal.set_visibility(self.active_tab == "terminal")
+        self.browser_panel.set_visibility(self.active_tab == "browser")
         self.jobs_panel.set_visibility(self.active_tab == "jobs")
 
-        active_cls = "text-xs px-2 py-1 whitespace-nowrap mth-tab-active"
-        inactive_cls = "text-xs px-2 py-1 whitespace-nowrap mth-tab-idle"
+        active_cls = "text-[11px] px-1.5 py-1 whitespace-nowrap mth-tab-active"
+        inactive_cls = "text-[11px] px-1.5 py-1 whitespace-nowrap mth-tab-idle"
 
         self.diff_btn.classes(
             replace=active_cls if self.active_tab == "diff" else inactive_cls
@@ -695,8 +929,14 @@ class MthInspectorDrawer(ui.element):
         self.files_btn.classes(
             replace=active_cls if self.active_tab == "files" else inactive_cls
         )
+        self.changes_btn.classes(
+            replace=active_cls if self.active_tab == "changes" else inactive_cls
+        )
         self.term_btn.classes(
             replace=active_cls if self.active_tab == "terminal" else inactive_cls
+        )
+        self.browser_btn.classes(
+            replace=active_cls if self.active_tab == "browser" else inactive_cls
         )
         self.jobs_btn.classes(
             replace=active_cls if self.active_tab == "jobs" else inactive_cls

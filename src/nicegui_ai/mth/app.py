@@ -9,18 +9,25 @@ from nicegui import ui
 
 from .composer import MthComposer
 from .inspector_drawer import MthInspectorDrawer
+from .plugins import BUILTIN_UI_PLUGINS, MthUiPlugin, MthUiPluginRegistry
 from .session_drawer import MthSessionDrawer
 from .state import (
     MthAppState,
     MthDeliverableItem,
     MthDiffItem,
     MthJobItem,
+    MthSession,
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
 )
 from .theme import apply_font_sizes, apply_theme_mode, setup_mth_theme
 from .timeline import MthTimeline, MthTrajectoryView
+from .ui_bundles import (
+    MthUiBundle,
+    apply_mth_ui_bundles,
+    discover_mth_ui_bundles,
+)
 
 
 class MthSessionPanel(ui.element):
@@ -66,7 +73,7 @@ class MthSessionPanel(ui.element):
                         )
                         with ui.row().classes("items-center gap-1.5 overflow-hidden"):
                             ui.icon("folder_open", size="14px").style(
-                                "color: var(--mg-accent-solar);"
+                                "color: var(--mg-accent-solar-text);"
                             )
                             ui.label(self.state.workspace_root).classes(
                                 "mth-font-mono text-xs mth-ink-primary truncate"
@@ -181,6 +188,9 @@ class MthApp(ui.element):
     def __init__(
         self,
         state: MthAppState | None = None,
+        animas_context: Any | None = None,
+        ui_bundles: tuple[MthUiBundle, ...] = (),
+        enabled_ui_bundles: tuple[str, ...] = (),
         on_send_prompt: Callable[[str], Any] | None = None,
         on_abort_turn: Callable[[], Any] | None = None,
         on_run_terminal_command: Callable[[str], Any] | None = None,
@@ -197,15 +207,72 @@ class MthApp(ui.element):
         on_permission_change: Callable[[str], Any] | None = None,
         on_plan_toggle: Callable[[bool], Any] | None = None,
         on_feedback: Callable[[str, str], Any] | None = None,
+        on_workspace_change: Callable[[str], Any] | None = None,
+        on_mode_change: Callable[[str], Any] | None = None,
+        on_retry_turn: Callable[[str], Any] | None = None,
+        on_goal_change: Callable[[Any], Any] | None = None,
+        on_approval_decision: Callable[[str, str], Any] | None = None,
+        on_question_answer: Callable[[dict[str, Any]], Any] | None = None,
+        on_refresh_changes: Callable[[], Any] | None = None,
+        on_terminal_interrupt: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__("div")
         self.state = state or MthAppState()
+        self.ui_plugins = MthUiPluginRegistry()
+        self.ui_bundle_service = None
+        if animas_context is not None:
+            from .plugins import builtins
+
+            def _builtin_provider(
+                ctx: Any, registry: MthUiPluginRegistry
+            ) -> tuple[MthUiPlugin, ...]:
+                del ctx, registry
+                return builtins()
+
+            base_bundle = MthUiBundle(
+                id="mth-base-ui",
+                title="MTH Base UI",
+                providers=(_builtin_provider,),
+            )
+            all_bundles = (
+                base_bundle,
+                *discover_mth_ui_bundles(),
+                *ui_bundles,
+            )
+            registered_ids: set[str] = set()
+            self.ui_bundle_service = apply_mth_ui_bundles(
+                animas_context,
+                registry=self.ui_plugins,
+                bundles=all_bundles,
+            )
+            requested_ids = set(enabled_ui_bundles) if enabled_ui_bundles else None
+            for bundle in all_bundles:
+                if bundle.id in registered_ids:
+                    continue
+                registered_ids.add(bundle.id)
+                self.ui_bundle_service.register(bundle)
+                if bundle.enabled and (
+                    requested_ids is None or bundle.id in requested_ids
+                ):
+                    self.ui_bundle_service.mount(bundle.id)
+        else:
+            for plugin in BUILTIN_UI_PLUGINS:
+                self.ui_plugins.register(plugin)
+            self.ui_plugins.discover()
+        self.on_workspace_change = on_workspace_change
+        self.on_mode_change = on_mode_change
+        self.on_retry_turn = on_retry_turn
+        self.on_goal_change = on_goal_change
+        self.on_approval_decision = on_approval_decision
+        self.on_question_answer = on_question_answer
+        self.on_refresh_changes = on_refresh_changes
+        self.on_terminal_interrupt = on_terminal_interrupt
         self.on_send_prompt = on_send_prompt
         self.on_abort_turn = on_abort_turn
         self.on_run_terminal_command = on_run_terminal_command
-        self.on_open_settings = on_open_settings
-        self.on_open_shortcuts = on_open_shortcuts
-        self.on_navigate = on_navigate
+        self.on_open_settings = on_open_settings or self._open_settings_dialog
+        self.on_open_shortcuts = on_open_shortcuts or self._open_shortcuts_dialog
+        self.on_navigate = on_navigate or self._handle_navigate
         self.on_select_session = on_select_session
         self.on_new_session = on_new_session
         self.on_fork_session = on_fork_session
@@ -232,6 +299,7 @@ class MthApp(ui.element):
                 active_session_id=self.state.active_session_id,
                 collapsed=self.state.sidebar_collapsed,
                 active_workspace=self.state.workspace_root,
+                ui_plugins=self.ui_plugins.navigation(),
                 on_select_session=self._handle_session_select,
                 on_new_session=self._handle_new_session,
                 on_pin_session=self._handle_pin_session,
@@ -275,6 +343,32 @@ class MthApp(ui.element):
                             ).classes(
                                 "text-sm font-semibold mth-ink-primary truncate max-w-md"
                             )
+                            self.status_badge = ui.label("Idle").classes(
+                                "hidden text-[10px] mth-font-mono mth-ink-muted mth-recessed px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
+                            )
+                            self._sync_status_badge()
+                            self.workspace_chooser = (
+                                ui.button(
+                                    self.state.workspace_root,
+                                    icon="folder",
+                                    on_click=self._open_workspace_chooser,
+                                )
+                                .props("dense borderless no-caps")
+                                .classes(
+                                    "text-[11px] mth-font-mono mth-ink-secondary mth-row-hover mth-recessed rounded-lg px-2 shrink-0"
+                                )
+                            )
+                            self.mode_chooser = (
+                                ui.button(
+                                    self.state.work_details_mode.title(),
+                                    icon="tune",
+                                    on_click=self._open_mode_chooser,
+                                )
+                                .props("dense borderless no-caps")
+                                .classes(
+                                    "text-[11px] mth-font-mono mth-ink-secondary mth-row-hover mth-recessed rounded-lg px-2 shrink-0"
+                                )
+                            )
                             self.profile_select = (
                                 ui.select(
                                     options=self.state.profiles,
@@ -289,10 +383,45 @@ class MthApp(ui.element):
                                 )
                             )
 
-                        # Right cluster: Session Panel + Right Inspector + Conversation (...) Menu
+                        # Right cluster: Jobs popover + Session Panel + Right Inspector + Conversation (...) Menu
+                        # ml-auto right-anchors these controls even when the left
+                        # cluster is hidden on the blank hero (parity with dsh).
                         with ui.row().classes(
-                            "items-center gap-1 shrink-0 flex-nowrap"
+                            "ml-auto items-center gap-1 shrink-0 flex-nowrap"
                         ):
+                            with (
+                                ui.button(icon="work_outline")
+                                .props("dense flat round size=sm")
+                                .classes("mth-ink-secondary mth-row-hover relative")
+                                .tooltip("Background jobs")
+                            ) as self.jobs_header_btn:
+                                self.jobs_badge = ui.label("").classes(
+                                    "hidden absolute -top-0.5 -right-0.5 text-[9px] mth-font-mono px-1 rounded-full mth-btn-accent"
+                                )
+                                with ui.menu().classes(
+                                    "mth-menu-surface p-2 min-w-[260px]"
+                                ):
+                                    with ui.row().classes(
+                                        "w-full items-center justify-between pb-1.5 border-b mth-border-seam"
+                                    ):
+                                        ui.label("Background Jobs").classes(
+                                            "text-xs font-semibold mth-ink-primary"
+                                        )
+                                        ui.button(
+                                            icon="refresh",
+                                            on_click=lambda: (
+                                                self.on_refresh_jobs()
+                                                if self.on_refresh_jobs
+                                                else None
+                                            ),
+                                        ).props("dense flat round size=xs").classes(
+                                            "mth-ink-secondary"
+                                        )
+                                    self.jobs_popover_list = ui.column().classes(
+                                        "w-full gap-1 pt-1.5 max-h-[240px] overflow-y-auto"
+                                    )
+                                    self._render_jobs_popover()
+
                             self.session_panel_btn = (
                                 ui.button(
                                     icon="dashboard",
@@ -341,26 +470,15 @@ class MthApp(ui.element):
                                     if self.on_navigate is not None:
                                         nav_cb = self.on_navigate
                                         ui.separator().classes("my-1 opacity-30")
-                                        ui.menu_item(
-                                            "Plugins",
-                                            on_click=lambda cb=nav_cb: cb("plugins"),
-                                        ).classes(
-                                            "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
-                                        )
-                                        ui.menu_item(
-                                            "Automations",
-                                            on_click=lambda cb=nav_cb: cb(
-                                                "automations"
-                                            ),
-                                        ).classes(
-                                            "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
-                                        )
-                                        ui.menu_item(
-                                            "Share Session (Liveshare)",
-                                            on_click=lambda cb=nav_cb: cb("liveshare"),
-                                        ).classes(
-                                            "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
-                                        )
+                                        for ui_plugin in self.ui_plugins.navigation():
+                                            ui.menu_item(
+                                                ui_plugin.title,
+                                                on_click=lambda cb=nav_cb, pid=ui_plugin.id: (
+                                                    cb(pid)
+                                                ),
+                                            ).classes(
+                                                "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
+                                            )
                                     ui.separator().classes("my-1 opacity-30")
                                     if self.on_open_shortcuts is not None:
                                         ui.menu_item(
@@ -412,6 +530,7 @@ class MthApp(ui.element):
                         on_starter_prompt=self._handle_send,
                         on_select_workspace=lambda ws: self._handle_new_session(ws),
                         on_select_profile=self._handle_profile_change,
+                        on_retry_turn=self._handle_retry_turn,
                         workspace_name=self.state.workspace_root,
                         active_profile=self.state.active_profile,
                         work_details_mode=self.state.work_details_mode,
@@ -429,6 +548,7 @@ class MthApp(ui.element):
                             on_model_change=self._handle_model_change,
                             on_permission_change=self._handle_permission_change,
                             on_plan_toggle=self._handle_plan_toggle,
+                            on_goal_change=self.on_goal_change,
                             metrics=self.state.metrics,
                             current_model=self.state.current_model,
                             available_models=self.state.available_models,
@@ -458,6 +578,8 @@ class MthApp(ui.element):
                 on_run_command=self.on_run_terminal_command,
                 on_kill_job=self.on_kill_job,
                 on_refresh_jobs=self.on_refresh_jobs,
+                on_refresh_changes=self.on_refresh_changes,
+                on_terminal_interrupt=self.on_terminal_interrupt,
             )
             self.inspector_drawer.set_visibility(self.state.inspector_open)
 
@@ -478,6 +600,14 @@ class MthApp(ui.element):
                 else "w-full flex-grow overflow-hidden flex flex-col justify-between min-w-0"
             )
         )
+
+    async def reconcile_ui_bundles(
+        self, enabled_ids: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Reconcile Animas-mounted UI bundles with a profile enablement set."""
+        if self.ui_bundle_service is None:
+            return ()
+        return await self.ui_bundle_service.reconcile(enabled_ids)
 
     def set_shell_view(
         self,
@@ -551,6 +681,7 @@ class MthApp(ui.element):
             )
         if work_details_mode is not None:
             self.state.work_details_mode = work_details_mode
+            self.mode_chooser.text = work_details_mode.title()
             self.timeline.set_work_details_mode(work_details_mode)
         if busy_send_mode is not None:
             self.state.busy_send_mode = busy_send_mode
@@ -630,6 +761,85 @@ class MthApp(ui.element):
             )
             self.state.resolve_tool_call(call_id, content, status)
             self.timeline.resolve_tool_call(call_id, content, status)
+        elif kind == "approval-request":
+            call_id = str(payload.get("callId", "")) or f"appr-{seq}"
+            tool_name = str(payload.get("name", "tool"))
+            reason = str(payload.get("reason", "")) or None
+            detail = str(payload.get("command", "")) or None
+            digest = str(payload.get("digest", "")) or None
+            self.composer.show_approval(
+                call_id=call_id,
+                tool_name=tool_name,
+                reason=reason,
+                command_detail=detail,
+                digest=digest,
+                on_allow=lambda cid: (
+                    self.on_approval_decision(cid, "allow")
+                    if self.on_approval_decision
+                    else None
+                ),
+                on_allow_session=lambda cid: (
+                    self.on_approval_decision(cid, "allow_session")
+                    if self.on_approval_decision
+                    else None
+                ),
+                on_reject=lambda cid: (
+                    self.on_approval_decision(cid, "reject")
+                    if self.on_approval_decision
+                    else None
+                ),
+            )
+        elif kind == "user-question":
+            qid = str(payload.get("questionId", "")) or f"q-{seq}"
+            question = str(payload.get("question", ""))
+            opts = payload.get("options")
+            self.composer.show_user_question(
+                question_id=qid,
+                question=question,
+                options=list(opts) if isinstance(opts, list) else None,
+                on_answer=self.on_question_answer,
+            )
+        elif kind == "plan-review":
+            title = str(payload.get("title", "Execution Plan"))
+            summary = str(payload.get("summary", ""))
+            self.composer.show_plan_review(
+                title=title,
+                summary=summary,
+                on_approve=lambda: (
+                    self.on_approval_decision("plan", "approve")
+                    if self.on_approval_decision
+                    else None
+                ),
+                on_request_changes=lambda: (
+                    self.on_approval_decision("plan", "request_changes")
+                    if self.on_approval_decision
+                    else None
+                ),
+            )
+        elif kind == "file-changed":
+            fpath = str(payload.get("path", ""))
+            if fpath:
+                self.timeline.add_deliverable(
+                    turn.turn_id,
+                    MthDeliverableItem(
+                        file_path=fpath,
+                        added_lines=int(payload.get("added", 0)),
+                        removed_lines=int(payload.get("removed", 0)),
+                        diff_text=str(payload.get("diff", "")),
+                    ),
+                )
+        elif kind == "usage":
+            in_tok = int(payload.get("inputTokens", 0))
+            out_tok = int(payload.get("outputTokens", 0))
+            total_tok = int(payload.get("totalTokens", in_tok + out_tok))
+            turn.tokens_used = total_tok
+            turn.uncached_input_tokens = in_tok
+            turn.output_tokens = out_tok
+            self.state.metrics.uncached_input_tokens += in_tok
+            self.state.metrics.output_tokens += out_tok
+            self.composer.update_metrics(self.state.metrics)
+            self.state.context_occupancy.used_tokens = total_tok
+            self.composer.update_context_occupancy(self.state.context_occupancy)
         elif kind == "error":
             err_msg = str(
                 payload.get("message") or payload.get("error") or "Unknown error"
@@ -652,6 +862,9 @@ class MthApp(ui.element):
             self.timeline.set_reasoning_running(turn.turn_id, False)
             self.state.metrics.turns += 1
             self.composer.update_metrics(self.state.metrics)
+            nxt = self.composer.pop_next_queued()
+            if nxt is not None:
+                self._handle_send(nxt.text)
 
     def sync_sessions(self) -> None:
         """Synchronize session drawer and header with current state."""
@@ -662,11 +875,157 @@ class MthApp(ui.element):
         self.title_label.set_text(active.title if active else "Magitech Session")
         self._sync_header_chrome()
 
+    def _render_jobs_popover(self) -> None:
+        self.jobs_popover_list.clear()
+        running = [j for j in self.state.jobs if j.status == "running"]
+        if running:
+            self.jobs_badge.set_text(str(len(running)))
+            self.jobs_badge.classes(remove="hidden")
+        else:
+            self.jobs_badge.classes(add="hidden")
+        with self.jobs_popover_list:
+            if not self.state.jobs:
+                ui.label("No background jobs").classes(
+                    "text-xs mth-ink-muted px-2 py-2"
+                )
+                return
+            for job in self.state.jobs[:8]:
+                with ui.row().classes(
+                    "w-full items-center justify-between px-2 py-1 rounded-lg mth-recessed text-xs gap-2"
+                ):
+                    ui.label(job.command or job.job_id).classes(
+                        "mth-font-mono mth-ink-primary truncate flex-grow"
+                    )
+                    ui.label(f"{job.elapsed_s:.1f}s").classes(
+                        "mth-font-mono text-[10px] mth-ink-muted shrink-0"
+                    )
+
     def update_jobs(self, jobs: list[MthJobItem]) -> None:
-        """Update background jobs in both Session Panel and Right Inspector."""
+        """Update background jobs in header popover, Session Panel, and Right Inspector."""
         self.state.jobs = list(jobs)
         self.inspector_drawer.update_jobs(self.state.jobs)
         self.session_panel.refresh()
+        self._render_jobs_popover()
+
+    def _handle_navigate(self, view: str) -> None:
+        """Route standalone sidebar destinations to live inline work surfaces."""
+        plugin = self.ui_plugins.get(view)
+        if plugin is None:
+            self.set_shell_view("conversation")
+            return
+
+        def _render(container: ui.column) -> None:
+            with container:
+                with ui.row().classes(
+                    "w-full max-w-[980px] mx-auto items-center justify-between mb-4"
+                ):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon(plugin.icon, size="20px").classes("mth-ink-accent")
+                        ui.label(plugin.title).classes(
+                            "text-lg font-semibold mth-ink-primary"
+                        )
+                    ui.button(
+                        "Back to Chat",
+                        icon="chat",
+                        on_click=lambda: self.set_shell_view("conversation"),
+                    ).props("dense flat no-caps size=sm").classes(
+                        "mth-btn-neutral px-3"
+                    )
+                plugin.render(self, container)
+
+        self.set_shell_view(plugin.id, _render)
+
+    def _open_settings_dialog(self) -> None:
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "mth-elevated p-5 w-[620px] max-w-[92vw] rounded-2xl gap-4"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Settings").classes("text-base font-semibold mth-ink-primary")
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=sm"
+                ).classes("mth-ink-muted")
+
+            ui.radio(
+                {"dark": "Dark", "light": "Light", "system": "System"},
+                value=self.state.theme_mode,
+                on_change=lambda e: self.apply_settings(theme_mode=str(e.value)),
+            ).props("inline")
+
+            ui.separator().classes("opacity-30")
+            ui.label("Work Details").classes("text-xs font-semibold mth-ink-secondary")
+            ui.select(
+                options=["compact", "standard", "detailed", "verbose"],
+                value=self.state.work_details_mode,
+                on_change=lambda e: self.apply_settings(work_details_mode=str(e.value)),
+            ).props("dense outlined").classes("w-full")
+
+            ui.separator().classes("opacity-30")
+            ui.label("Busy Send Mode").classes(
+                "text-xs font-semibold mth-ink-secondary"
+            )
+            ui.select(
+                options={"queue": "Queue", "steer": "Steer"},
+                value=self.state.busy_send_mode,
+                on_change=lambda e: self.apply_settings(busy_send_mode=str(e.value)),
+            ).props("dense outlined").classes("w-full")
+
+            ui.label("Typography").classes("text-xs font-semibold mth-ink-secondary")
+            ui.slider(
+                min=10,
+                max=22,
+                value=self.state.text_font_size,
+                step=1,
+                on_change=lambda e: self.apply_settings(text_font_size=int(e.value)),
+            ).props("label-always")
+
+            ui.switch(
+                "Coding tools",
+                value=self.state.coding_tools,
+                on_change=lambda e: self.apply_settings(coding_tools=bool(e.value)),
+            )
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Done", on_click=dialog.close).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-accent px-4")
+
+        dialog.open()
+
+    def _open_shortcuts_dialog(self) -> None:
+        shortcuts = [
+            ("New session", "Ctrl+N"),
+            ("Toggle sidebar", "Ctrl+B"),
+            ("Search", "Ctrl+F"),
+            ("Settings", "Ctrl+,"),
+            ("Keyboard shortcuts", "Ctrl+/"),
+            ("Send message", "Enter"),
+            ("New line", "Shift+Enter"),
+        ]
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "mth-elevated p-5 w-[460px] max-w-[92vw] rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Keyboard Shortcuts").classes(
+                    "text-base font-semibold mth-ink-primary"
+                )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=sm"
+                ).classes("mth-ink-muted")
+            for label, keys in shortcuts:
+                with ui.row().classes(
+                    "w-full items-center justify-between py-1.5 border-b mth-border-seam"
+                ):
+                    ui.label(label).classes("text-xs mth-ink-primary")
+                    ui.label(keys).classes(
+                        "text-[11px] mth-font-mono mth-recessed px-2 py-1 rounded-lg mth-ink-secondary"
+                    )
+        dialog.open()
 
     def toggle_theme(self) -> str:
         """Toggle between light and dark theme modes."""
@@ -731,6 +1090,228 @@ class MthApp(ui.element):
         if not active or not active.turns:
             self.timeline.render_session(active)
 
+    def _status_label_and_ink(self, sess: MthSession) -> tuple[str, str]:
+        return {
+            "idle": ("Idle", "mth-ink-muted"),
+            "running": ("Active", "mth-ink-accent"),
+            "failed": ("Error", "mth-ink-danger"),
+        }.get(sess.status, ("Idle", "mth-ink-muted"))
+
+    def _sync_status_badge(self) -> None:
+        """Render the DSH-style session status pill next to the session title."""
+        base = "text-[10px] mth-font-mono mth-recessed px-1.5 py-0.5 rounded-full whitespace-nowrap shrink-0"
+        sess = self.state.get_active_session()
+        if not sess:
+            self.status_badge.text = ""
+            self.status_badge.classes(replace=base + " mth-ink-muted")
+            self.status_badge.classes(add="hidden")
+            return
+        label, ink = self._status_label_and_ink(sess)
+        self.status_badge.text = label
+        self.status_badge.classes(replace=base + " " + ink)
+        self.status_badge.classes(remove="hidden")
+
+    def _open_workspace_chooser(self) -> None:
+        """Open the directory browser and persist the chosen workspace."""
+        from pathlib import Path
+
+        start_path = Path(self.state.workspace_root)
+        if not start_path.exists() or not start_path.is_dir():
+            start_path = Path.cwd()
+        state: dict[str, Path] = {"current": start_path}
+
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "mth-elevated p-5 w-[520px] max-w-[92vw] rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("folder_open", size="18px").classes("mth-ink-accent")
+                    ui.label("Choose workspace").classes(
+                        "font-semibold text-sm mth-ink-primary"
+                    )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+
+            path_input = (
+                ui.input(value=str(state["current"]), placeholder="/path/to/workspace")
+                .props("dense outlined")
+                .classes("w-full text-xs mth-font-mono")
+            )
+
+            dir_list = ui.column().classes(
+                "w-full max-h-[260px] overflow-y-auto mth-recessed rounded-xl p-1.5 gap-0.5"
+            )
+
+            def _refresh_dirs(target: Path) -> None:
+                state["current"] = target
+                path_input.set_value(str(target))
+                dir_list.clear()
+                with dir_list:
+                    parent = target.parent
+                    if parent != target:
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full items-center gap-2 px-2.5 py-1.5 rounded-lg mth-row-hover cursor-pointer text-xs"
+                            )
+                            .on("click", lambda _, p=parent: _refresh_dirs(p))
+                        ):
+                            ui.icon("arrow_upward", size="14px").classes(
+                                "mth-ink-muted"
+                            )
+                            ui.label("..").classes("mth-font-mono mth-ink-secondary")
+                    try:
+                        subdirs = sorted(
+                            (
+                                p
+                                for p in target.iterdir()
+                                if p.is_dir() and not p.name.startswith(".")
+                            ),
+                            key=lambda p: p.name.lower(),
+                        )[:60]
+                    except OSError:
+                        subdirs = []
+                    if not subdirs:
+                        ui.label("No subfolders").classes(
+                            "text-xs mth-ink-muted px-3 py-4 text-center w-full"
+                        )
+                    for sub in subdirs:
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full items-center gap-2 px-2.5 py-1.5 rounded-lg mth-row-hover cursor-pointer text-xs"
+                            )
+                            .on("click", lambda _, p=sub: _refresh_dirs(p))
+                        ):
+                            ui.icon("folder", size="15px").style(
+                                "color: var(--mg-accent-solar-text);"
+                            )
+                            ui.label(sub.name).classes(
+                                "mth-font-mono mth-ink-primary truncate"
+                            )
+
+            _refresh_dirs(state["current"])
+
+            def _submit() -> None:
+                raw = (path_input.value or "").strip()
+                if raw:
+                    self.set_workspace_root(raw)
+                dialog.close()
+
+            def _create_folder() -> None:
+                with (
+                    ui.dialog() as mk_dlg,
+                    ui.card().classes("mth-elevated p-4 w-[320px] rounded-2xl gap-2"),
+                ):
+                    ui.label("Create new folder").classes(
+                        "text-xs font-semibold mth-ink-primary"
+                    )
+                    name_in = (
+                        ui.input(placeholder="folder-name")
+                        .props("dense outlined autofocus")
+                        .classes("w-full text-xs mth-font-mono")
+                    )
+
+                    def _do_mkdir() -> None:
+                        fname = str(name_in.value or "").strip()
+                        if fname and "/" not in fname and fname not in (".", ".."):
+                            target_dir = state["current"] / fname
+                            try:
+                                target_dir.mkdir(parents=True, exist_ok=True)
+                                _refresh_dirs(target_dir)
+                            except OSError:
+                                pass
+                        mk_dlg.close()
+
+                    with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                        ui.button("Cancel", on_click=mk_dlg.close).props(
+                            "dense flat no-caps size=sm"
+                        ).classes("mth-ink-secondary")
+                        ui.button("Create", on_click=_do_mkdir).props(
+                            "dense unelevated no-caps size=sm"
+                        ).classes("mth-btn-accent px-3")
+                mk_dlg.open()
+
+            with ui.row().classes("w-full items-center justify-between pt-2"):
+                with ui.row().classes("items-center gap-1.5"):
+                    ui.button(
+                        "Home",
+                        on_click=lambda: _refresh_dirs(Path.home()),
+                    ).props("dense flat no-caps size=sm").classes(
+                        "mth-btn-neutral px-3"
+                    )
+                    ui.button(
+                        "New folder",
+                        icon="create_new_folder",
+                        on_click=_create_folder,
+                    ).props("dense flat no-caps size=sm").classes(
+                        "mth-btn-neutral px-2.5"
+                    )
+                with ui.row().classes("items-center gap-2"):
+                    ui.button("Cancel", on_click=dialog.close).props(
+                        "dense flat no-caps size=sm"
+                    ).classes("mth-ink-secondary")
+                    ui.button("Select folder", on_click=_submit).props(
+                        "dense unelevated no-caps size=sm"
+                    ).classes("mth-btn-accent px-4")
+        dialog.open()
+
+    def _open_mode_chooser(self) -> None:
+        """Open the work-details mode menu mirroring Settings."""
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "mth-elevated p-4 w-[320px] max-w-[92vw] rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Work details mode").classes(
+                    "text-sm font-semibold mth-ink-primary"
+                )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+
+            def _choose(chosen_mode: str) -> None:
+                self.set_work_details_mode(chosen_mode)
+                dialog.close()
+
+            for mode in ("compact", "standard", "detailed", "verbose"):
+                active = self.state.work_details_mode == mode
+                with (
+                    ui.row()
+                    .classes(
+                        "w-full items-center justify-between gap-3 mth-row-hover rounded-lg px-3 py-1.5 text-xs cursor-pointer"
+                    )
+                    .on("click", lambda _, m=mode: _choose(m))
+                ):
+                    ui.label(mode.title()).classes(
+                        "font-medium mth-ink-primary" if active else "mth-ink-secondary"
+                    )
+                    if active:
+                        ui.icon("check", size="14px").classes("mth-ink-accent")
+            dialog.open()
+
+    def set_workspace_root(self, path: str) -> None:
+        """Update the active workspace root, header chooser, and inspector file tree."""
+        self.state.workspace_root = path
+        self.workspace_chooser.text = path
+        self.inspector_drawer.set_workspace_root(path)
+        if self.on_workspace_change:
+            self.on_workspace_change(path)
+
+    def set_work_details_mode(self, mode: str) -> None:
+        """Update the work details mode and surface it in the header chooser."""
+        self.state.work_details_mode = mode
+        self.mode_chooser.text = mode.title()
+        self.timeline.set_work_details_mode(mode)
+        if self.on_mode_change:
+            self.on_mode_change(mode)
+
     def _handle_session_select(self, session_id: str) -> None:
         self.set_shell_view("conversation")
         self.state.active_session_id = session_id
@@ -741,6 +1322,7 @@ class MthApp(ui.element):
             self.timeline.render_session(sess)
             self.trajectory_view.set_entries(sess.trajectory)
         self._sync_header_chrome()
+        self._sync_status_badge()
         if self.on_select_session:
             self.on_select_session(session_id)
 
@@ -755,6 +1337,7 @@ class MthApp(ui.element):
         self.timeline.render_session(new_sess)
         self.trajectory_view.set_entries(new_sess.trajectory)
         self._sync_header_chrome()
+        self._sync_status_badge()
         if self.on_new_session:
             self.on_new_session(workspace)
 
@@ -777,6 +1360,7 @@ class MthApp(ui.element):
             self.timeline.render_session(forked)
             self.trajectory_view.set_entries(forked.trajectory)
             self._sync_header_chrome()
+            self._sync_status_badge()
         if self.on_fork_session:
             self.on_fork_session(session_id)
 
@@ -793,6 +1377,7 @@ class MthApp(ui.element):
         self.timeline.render_session(active)
         self.trajectory_view.set_entries(active.trajectory if active else [])
         self._sync_header_chrome()
+        self._sync_status_badge()
         if self.on_delete_session:
             self.on_delete_session(session_id)
 
@@ -839,6 +1424,19 @@ class MthApp(ui.element):
     def _handle_edit_prompt(self, text: str) -> None:
         """Set user text back into composer for editing and retrying."""
         self.composer.set_text(text)
+
+    def _handle_retry_turn(self, turn_id: str) -> None:
+        """Re-submit a turn's prompt to regenerate the assistant response."""
+        sess = self.state.get_active_session()
+        if sess is None:
+            return
+        for turn in sess.turns:
+            if turn.turn_id == turn_id:
+                if self.on_retry_turn:
+                    self.on_retry_turn(turn_id)
+                else:
+                    self._handle_send(turn.user_text)
+                return
 
 
 def register_mth_routes(prefix: str = "") -> None:

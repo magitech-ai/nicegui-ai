@@ -30,8 +30,12 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
+    "animas>=2,<3",
     "nicegui>=3.18.0",
 ]
+
+[tool.uv.sources]
+animas = { path = "../animas", editable = true }
 
 [project.scripts]
 nicegui-ai = "nicegui_ai.gallery:main"
@@ -40,6 +44,12 @@ nicegui-antigravity = "nicegui_ai.antigravity.app:main"
 nicegui-ai-antigravity = "nicegui_ai.antigravity.app:main"
 nicegui-mth = "nicegui_ai.mth.app:main"
 nicegui-ai-mth = "nicegui_ai.mth.app:main"
+
+[project.entry-points."nicegui_ai.mth.ui_plugins"]
+builtins = "nicegui_ai.mth.plugins:builtins"
+
+[project.entry-points."nicegui_ai.mth.ui_bundles"]
+builtins = "nicegui_ai.mth.ui_bundles:builtin_mth_ui_bundles"
 
 [project.urls]
 Homepage = "https://github.com/magitech-ai/nicegui-ai"

@@ -299,6 +299,43 @@ class MthSession:
     trajectory: list[MthTrajectoryEntry] = field(default_factory=list)
 
 
+@dataclass
+class MthModelOption:
+    """One adapter-discovered model entry (dsh ``LlmModelInfo`` parity).
+
+    Mirrors the host's model catalog shape: routing keys on the provider
+    route, ``id`` is the wire model slug, ``name`` is the selector label and
+    ``badge`` is optional display-only emphasis (dsh ``LlmModelBadge``).
+    """
+
+    provider: str
+    id: str
+    name: str = ""
+    description: str = ""
+    badge: str = ""
+    provider_name: str = ""
+    reasoning_efforts: tuple[str, ...] = ()
+
+    def label(self) -> str:
+        """Selector label: display name when known, wire id otherwise."""
+        return self.name or self.id
+
+
+@dataclass
+class MthCapabilities:
+    """Live host capability flags gating optional UI chrome (DSH parity)."""
+
+    liveshare: bool = False
+    automations: bool = True
+    browser: bool = False
+    subagents: bool = True
+    agent_team: bool = False
+    trajectory: bool = True
+    jobs: bool = True
+    terminal: bool = True
+    plugins: bool = True
+
+
 class MthAppState:
     """Centralized reactive state manager for the MTH application shell."""
 
@@ -309,7 +346,7 @@ class MthAppState:
         sessions: list[MthSession] | None = None,
         workspace_root: str = ".",
         current_model: str = "default-chat",
-        available_models: list[str] | None = None,
+        available_models: list[MthModelOption] | None = None,
         permission_preset: str = "auto",
     ) -> None:
         self.active_profile = active_profile
@@ -326,6 +363,7 @@ class MthAppState:
         self.session_panel_open: bool = False
         self.active_diff: MthDiffItem | None = None
         self.workspace_root = workspace_root
+        self.capabilities = MthCapabilities()
 
         # DSH-parity appearance, typography, and UX preferences
         self.theme_mode: str = "dark"  # dark, light, system
@@ -343,12 +381,7 @@ class MthAppState:
 
         # Composer & execution mode states
         self.current_model = current_model
-        self.available_models = available_models or [
-            "default-chat",
-            "reasoner-pro",
-            "gpt-4o",
-            "claude-3-5-sonnet",
-        ]
+        self.available_models: list[MthModelOption] = list(available_models or [])
         self.reasoning_effort: str = "medium"
         self.permission_preset: str = permission_preset
         self.plan_mode: bool = False
@@ -362,6 +395,8 @@ class MthAppState:
         self.jobs: list[MthJobItem] = []
         self.subagents: list[MthSubagentItem] = []
         self.shared_tasks: list[MthSharedTaskItem] = []
+        self.automation_tasks: list[dict[str, Any]] = []
+        self.live_shares: list[dict[str, Any]] = []
 
     def set_model(self, model: str) -> None:
         """Set the active model."""

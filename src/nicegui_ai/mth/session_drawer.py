@@ -9,6 +9,7 @@ from typing import Any
 from nicegui import ui
 
 from .brand import spark_lockup_html, spark_mark_html
+from .plugins import MthUiPlugin
 from .state import MthSession, format_relative_time
 
 
@@ -75,7 +76,7 @@ class MthSessionRow(ui.row):
                     )
                 elif self.session.pinned:
                     ui.icon("push_pin", size="12px").classes("shrink-0").style(
-                        "color: var(--mg-accent-solar);"
+                        "color: var(--mg-accent-solar-text);"
                     )
 
                 title_lbl = ui.label(self.session.title).classes(
@@ -217,6 +218,7 @@ class MthSessionDrawer(ui.element):
         collapsed: bool = False,
         active_workspace: str = "default",
         active_view: str = "conversation",
+        ui_plugins: list[MthUiPlugin] | None = None,
         on_select_session: Callable[[str], Any] | None = None,
         on_new_session: Callable[[str], Any] | None = None,
         on_pin_session: Callable[[str], Any] | None = None,
@@ -237,6 +239,7 @@ class MthSessionDrawer(ui.element):
         self.collapsed = collapsed
         self.active_workspace = active_workspace
         self.active_view = active_view
+        self.ui_plugins = ui_plugins or []
         self.on_select_session = on_select_session
         self.on_new_session = on_new_session
         self.on_pin_session = on_pin_session
@@ -303,18 +306,17 @@ class MthSessionDrawer(ui.element):
             )
 
             if self.on_navigate is not None:
-                ui.button(
-                    icon="extension",
-                    on_click=lambda: self._handle_navigate("plugins"),
-                ).props("dense flat round size=sm").classes(
-                    "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
-                ).tooltip("Plugins")
-                ui.button(
-                    icon="schedule",
-                    on_click=lambda: self._handle_navigate("automations"),
-                ).props("dense flat round size=sm").classes(
-                    "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
-                ).tooltip("Automations")
+                for plugin in self.ui_plugins:
+                    if plugin.section != "primary":
+                        continue
+                    ui.button(
+                        icon=plugin.icon,
+                        on_click=lambda _e=None, pid=plugin.id: self._handle_navigate(
+                            pid
+                        ),
+                    ).props("dense flat round size=sm").classes(
+                        "w-9 h-9 mth-ink-secondary mth-row-hover rounded-xl"
+                    ).tooltip(plugin.title)
 
             with ui.column().classes(
                 "w-full items-center gap-1.5 pt-2 border-t mth-border-seam overflow-y-auto flex-grow"
@@ -383,11 +385,10 @@ class MthSessionDrawer(ui.element):
             # 3. Primary Nav Entries: Plugins, Automation tasks, ... More
             if self.on_navigate is not None:
                 with ui.column().classes("w-full gap-0.5"):
-                    for nav_id, nav_label, nav_icon in (
-                        ("plugins", "Plugins", "extension"),
-                        ("automations", "Automations", "schedule"),
-                    ):
-                        is_curr = self.active_view == nav_id
+                    for plugin in self.ui_plugins:
+                        if plugin.section != "primary":
+                            continue
+                        is_curr = self.active_view == plugin.id
                         nav_cls = (
                             "mth-row-selected mth-ink-primary border"
                             if is_curr
@@ -400,19 +401,21 @@ class MthSessionDrawer(ui.element):
                             )
                             .on(
                                 "click",
-                                lambda _, nid=nav_id: self._handle_navigate(nid),
+                                lambda _, pid=plugin.id: self._handle_navigate(pid),
                             )
                         )
-                        self._nav_rows[nav_id] = nav_row
+                        self._nav_rows[plugin.id] = nav_row
                         with nav_row:
-                            ui.icon(nav_icon, size="16px")
-                            ui.label(nav_label).classes("font-medium")
+                            ui.icon(plugin.icon, size="16px")
+                            ui.label(plugin.title).classes("font-medium")
 
                     # More dropdown (Liveshare, Shortcuts, Settings)
                     more_row = ui.row().classes(
-                        f"w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs {'mth-row-selected mth-ink-primary border' if self.active_view == 'liveshare' else 'mth-ink-secondary mth-row-hover border border-transparent'}"
+                        f"w-full h-8 items-center justify-between px-2.5 rounded-xl cursor-pointer text-xs {'mth-row-selected mth-ink-primary border' if self.active_view in {plugin.id for plugin in self.ui_plugins if plugin.section == 'more'} else 'mth-ink-secondary mth-row-hover border border-transparent'}"
                     )
-                    self._nav_rows["liveshare"] = more_row
+                    for plugin in self.ui_plugins:
+                        if plugin.section == "more":
+                            self._nav_rows[plugin.id] = more_row
                     with more_row:
                         with ui.row().classes("items-center gap-2.5"):
                             ui.icon("more_horiz", size="16px")
@@ -421,10 +424,17 @@ class MthSessionDrawer(ui.element):
                         with ui.menu().classes(
                             "mth-menu-surface p-1.5 text-xs min-w-[180px]"
                         ):
-                            ui.menu_item(
-                                "Liveshare",
-                                on_click=lambda: self._handle_navigate("liveshare"),
-                            ).classes("mth-row-hover rounded-lg px-3 py-1.5 text-xs")
+                            for plugin in self.ui_plugins:
+                                if plugin.section != "more":
+                                    continue
+                                ui.menu_item(
+                                    plugin.title,
+                                    on_click=lambda _e=None, pid=plugin.id: (
+                                        self._handle_navigate(pid)
+                                    ),
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
+                                )
                             if self.on_open_shortcuts is not None:
                                 ui.menu_item(
                                     "Keyboard Shortcuts",
@@ -704,22 +714,33 @@ class MthSessionDrawer(ui.element):
                                 "folder" if is_folder_collapsed else "folder_open"
                             )
                             ui.icon(folder_icon, size="14px").classes("shrink-0").style(
-                                "color: var(--mg-accent-solar);"
+                                "color: var(--mg-accent-solar-text);"
                             )
-                            ui.label(ws_name).classes(
+                            ui.label(
+                                Path(ws_name).name if "/" in ws_name else ws_name
+                            ).classes(
                                 "text-xs font-medium mth-ink-primary truncate"
+                            ).tooltip(ws_name)
+                        with ui.row().classes("items-center gap-1 shrink-0"):
+                            ui.button(
+                                icon="add",
+                                on_click=lambda _, w=ws_name: self.create_new(
+                                    workspace=w
+                                ),
+                            ).props("dense flat round size=xs").classes(
+                                "mth-ink-muted hover:mth-ink-accent"
+                            ).tooltip(f"New task in {ws_name}")
+                            ui.label(str(len(sess_list))).classes(
+                                "text-[10px] mth-font-mono mth-ink-muted shrink-0"
                             )
-                        ui.label(str(len(sess_list))).classes(
-                            "text-[10px] mth-font-mono mth-ink-muted shrink-0"
-                        )
 
                     if not is_folder_collapsed:
                         indent_cls = (
-                            "pl-3 border-l mth-border-seam ml-2 min-w-0 max-w-full overflow-hidden"
+                            "pl-2.5 border-l mth-border-seam ml-1.5 w-[calc(100%-6px)] min-w-0 overflow-hidden"
                             if self.group_by == "tree"
-                            else "pl-2 border-l mth-border-seam ml-1.5 min-w-0 max-w-full overflow-hidden"
+                            else "pl-2 border-l mth-border-seam ml-1 w-[calc(100%-4px)] min-w-0 overflow-hidden"
                         )
-                        with ui.column().classes(f"w-full gap-0.5 {indent_cls}"):
+                        with ui.column().classes(f"gap-0.5 {indent_cls}"):
                             for s in sess_list:
                                 MthSessionRow(
                                     session=s,
@@ -852,7 +873,7 @@ class MthSessionDrawer(ui.element):
                             .on("click", lambda _, p=sub: _refresh_dirs(p))
                         ):
                             ui.icon("folder", size="15px").style(
-                                "color: var(--mg-accent-solar);"
+                                "color: var(--mg-accent-solar-text);"
                             )
                             ui.label(sub.name).classes(
                                 "mth-font-mono mth-ink-primary truncate"
@@ -863,20 +884,59 @@ class MthSessionDrawer(ui.element):
             def _submit() -> None:
                 raw = (path_input.value or "").strip()
                 if raw:
-                    chosen = (
-                        Path(raw).name or raw
-                        if "/" in raw and Path(raw).exists()
-                        else raw
-                    )
-                    self.active_workspace = chosen
-                    self.create_new(workspace=chosen)
+                    self.active_workspace = raw
+                    self.create_new(workspace=raw)
                 dialog.close()
 
+            def _create_folder() -> None:
+                with (
+                    ui.dialog() as mk_dlg,
+                    ui.card().classes("mth-elevated p-4 w-[320px] rounded-2xl gap-2"),
+                ):
+                    ui.label("Create new folder").classes(
+                        "text-xs font-semibold mth-ink-primary"
+                    )
+                    name_in = (
+                        ui.input(placeholder="folder-name")
+                        .props("dense outlined autofocus")
+                        .classes("w-full text-xs mth-font-mono")
+                    )
+
+                    def _do_mkdir() -> None:
+                        fname = str(name_in.value or "").strip()
+                        if fname and "/" not in fname and fname not in (".", ".."):
+                            target_dir = state["current"] / fname
+                            try:
+                                target_dir.mkdir(parents=True, exist_ok=True)
+                                _refresh_dirs(target_dir)
+                            except OSError:
+                                pass
+                        mk_dlg.close()
+
+                    with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                        ui.button("Cancel", on_click=mk_dlg.close).props(
+                            "dense flat no-caps size=sm"
+                        ).classes("mth-ink-secondary")
+                        ui.button("Create", on_click=_do_mkdir).props(
+                            "dense unelevated no-caps size=sm"
+                        ).classes("mth-btn-accent px-3")
+                mk_dlg.open()
+
             with ui.row().classes("w-full items-center justify-between pt-2"):
-                ui.button(
-                    "Home",
-                    on_click=lambda: _refresh_dirs(Path.home()),
-                ).props("dense flat no-caps size=sm").classes("mth-btn-neutral px-3")
+                with ui.row().classes("items-center gap-1.5"):
+                    ui.button(
+                        "Home",
+                        on_click=lambda: _refresh_dirs(Path.home()),
+                    ).props("dense flat no-caps size=sm").classes(
+                        "mth-btn-neutral px-3"
+                    )
+                    ui.button(
+                        "New folder",
+                        icon="create_new_folder",
+                        on_click=_create_folder,
+                    ).props("dense flat no-caps size=sm").classes(
+                        "mth-btn-neutral px-2.5"
+                    )
                 with ui.row().classes("items-center gap-2"):
                     ui.button("Cancel", on_click=dialog.close).props(
                         "dense flat no-caps size=sm"
