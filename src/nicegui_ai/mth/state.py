@@ -229,6 +229,7 @@ class MthAttachment:
     media_type: str = "text/plain"
     is_image: bool = False
     data_url: str | None = None
+    data_b64: str = ""
     upload_status: str = "ready"  # ready, uploading, error
 
 
