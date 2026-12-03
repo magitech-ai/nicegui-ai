@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from animas import Context
 from nicegui import ui
 
 from nicegui_ai.mth import (
@@ -12,6 +14,7 @@ from nicegui_ai.mth import (
     SPARK_MARK_SVG,
     MthApp,
     MthAppState,
+    MthAutomationPanel,
     MthDeliverableItem,
     MthDiffItem,
     MthDiffPreview,
@@ -19,6 +22,8 @@ from nicegui_ai.mth import (
     MthGoalState,
     MthJobItem,
     MthJobsPanel,
+    MthLivesharePanel,
+    MthPluginCatalogPanel,
     MthQueuedMessage,
     MthSession,
     MthSessionPanel,
@@ -27,8 +32,13 @@ from nicegui_ai.mth import (
     MthToolCallItem,
     MthTrajectoryEntry,
     MthTrajectoryView,
+    MthUiBundle,
+    MthUiBundleService,
+    MthUiPlugin,
+    MthUiPluginRegistry,
     ToolExecutionStatus,
     apply_font_sizes,
+    apply_mth_ui_bundles,
     apply_theme_mode,
     favicon_data_url,
     setup_mth_theme,
@@ -323,3 +333,176 @@ def test_magitech_brand_svgs() -> None:
     assert favicon_data_url().startswith("data:image/svg+xml,")
     assert 'width="32"' in spark_mark_html(size=32)
     assert "MAGITECH" in spark_lockup_html()
+
+
+def test_plugin_owned_mth_components() -> None:
+    """Exercise the concrete plugin pages rather than only the registry shell."""
+    with ui.column():
+        catalog = MthPluginCatalogPanel(
+            [MthUiPlugin("custom", "Custom", "widgets", lambda app, container: None)]
+        )
+        assert catalog.plugins[0].id == "custom"
+        catalog.set_plugins([])
+        assert catalog.plugins == []
+
+        automations = MthAutomationPanel(
+            [{"title": "Audit", "prompt": "Review the repo", "status": "active"}]
+        )
+        task = automations.tasks[0]
+        automations._change_task(task, "pause")
+        assert task["status"] == "paused"
+        automations._change_task(task, "delete")
+        assert automations.tasks == []
+
+        liveshare = MthLivesharePanel(
+            [{"title": "Review", "link": "https://example.invalid/share"}]
+        )
+        share = liveshare.shares[0]
+        liveshare._remove_share(share)
+        assert liveshare.shares == []
+
+
+def test_standalone_navigation_settings_and_shortcuts() -> None:
+    """Exercise internal standalone navigation and dialog entry points."""
+    with ui.column():
+        app = MthApp()
+
+        app._handle_navigate("plugins")
+        assert app.shell_view == "plugins"
+        app._handle_navigate("automations")
+        assert app.shell_view == "automations"
+        app._handle_navigate("liveshare")
+        assert app.shell_view == "liveshare"
+        app._handle_navigate("conversation")
+        assert app.shell_view == "conversation"
+
+        app._open_settings_dialog()
+        app._open_shortcuts_dialog()
+
+
+def test_standalone_builtin_pages_do_not_offer_unbacked_actions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from nicegui_ai.mth import plugins
+
+    labels: list[str] = []
+    buttons: list[str] = []
+    original_label = plugins.ui.label
+    original_button = plugins.ui.button
+
+    def capture_label(text: object = "", *args: object, **kwargs: object) -> object:
+        labels.append(str(text))
+        return original_label(text, *args, **kwargs)
+
+    def capture_button(text: object = "", *args: object, **kwargs: object) -> object:
+        buttons.append(str(text))
+        return original_button(text, *args, **kwargs)
+
+    with ui.column() as container:
+        app = MthApp()
+        monkeypatch.setattr(plugins.ui, "label", capture_label)
+        monkeypatch.setattr(plugins.ui, "button", capture_button)
+        for plugin_id in ("plugins", "automations", "liveshare"):
+            plugin = app.ui_plugins.get(plugin_id)
+            assert plugin is not None
+            plugin.render(app, container)
+
+    assert "Automation management needs a connected Magitech host" in labels
+    assert "Liveshare needs a connected Magitech host" in labels
+    assert "Available" in labels
+    assert buttons == []
+
+
+def test_mth_ui_plugin_registry_registers_and_renders_plugin() -> None:
+    """Verify the UI plugin seam is live, rather than an unused abstraction."""
+    registry = MthUiPluginRegistry()
+
+    def render(app: MthApp, container: ui.column) -> None:
+        del app
+        del container
+
+    plugin = MthUiPlugin(
+        id="custom",
+        title="Custom",
+        icon="widgets",
+        render=render,
+    )
+    registry.register(plugin)
+
+    assert registry.get("custom") is plugin
+    assert registry.navigation() == [plugin]
+    registry.unregister("custom")
+    assert registry.get("custom") is None
+
+
+async def test_mth_ui_bundle_mounts_through_animas_and_unmounts() -> None:
+    """Verify UI bundle lifecycle is backed by one Animas context."""
+    ctx = Context()
+    registry = MthUiPluginRegistry()
+
+    def render(app: MthApp, container: ui.column) -> None:
+        del app
+        del container
+
+    provider_plugin = MthUiPlugin("bundled", "Bundled", "widgets", render)
+    provider_calls = 0
+
+    def provider(
+        ctx: Context, ui_registry: MthUiPluginRegistry
+    ) -> tuple[MthUiPlugin, ...]:
+        nonlocal provider_calls
+        provider_calls += 1
+        del ctx
+        del ui_registry
+        return (provider_plugin,)
+
+    bundle = MthUiBundle(
+        id="test-ui",
+        title="Test UI",
+        providers=(provider,),
+    )
+    service = apply_mth_ui_bundles(ctx, registry=registry, bundles=(bundle,))
+    assert isinstance(service, MthUiBundleService)
+    assert service.mount("test-ui")
+    assert provider_calls == 1
+    await ctx.flush()
+    assert provider_calls == 1
+    assert registry.get("bundled") is provider_plugin
+
+    assert await service.unmount("test-ui") is True
+    await ctx.flush()
+    assert registry.get("bundled") is None
+
+
+async def test_mth_ui_bundle_reconcile_mounts_and_unmounts_profiles() -> None:
+    """Verify profile enablement reconciles the mounted UI bundle set."""
+    ctx = Context()
+    registry = MthUiPluginRegistry()
+
+    def provider(
+        ctx: Context, ui_registry: MthUiPluginRegistry
+    ) -> tuple[MthUiPlugin, ...]:
+        del ctx, ui_registry
+        return (
+            MthUiPlugin(
+                "test-plugin",
+                "Test",
+                "widgets",
+                lambda app, container: None,
+            ),
+        )
+
+    bundle = MthUiBundle(
+        id="test-ui",
+        title="Test UI",
+        providers=(provider,),
+    )
+    service = apply_mth_ui_bundles(ctx, registry=registry, bundles=(bundle,))
+
+    assert await service.reconcile(("test-ui",)) == ("test-ui",)
+    await ctx.flush()
+    assert registry.get("test-plugin") is not None
+
+    assert await service.reconcile(()) == ()
+    await ctx.flush()
+    assert registry.get("test-plugin") is None

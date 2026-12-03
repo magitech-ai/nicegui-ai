@@ -15,6 +15,7 @@ from .state import (
     MthCommandItem,
     MthContextOccupancy,
     MthGoalState,
+    MthModelOption,
     MthQueuedMessage,
     MthSessionStats,
     MthTodoItem,
@@ -30,13 +31,13 @@ class MthModelSelectDialog(ui.dialog):
     def __init__(
         self,
         current_model: str,
-        available_models: list[str],
+        available_models: list[MthModelOption] | None = None,
         reasoning_effort: str = "medium",
         on_select: Callable[[str, str], Any] | None = None,
     ) -> None:
         super().__init__()
         self.selected_model = current_model
-        self.available_models = available_models
+        self.available_models: list[MthModelOption] = list(available_models or [])
         self.reasoning_effort = reasoning_effort
         self.on_select = on_select
         self.search_query = ""
@@ -117,41 +118,70 @@ class MthModelSelectDialog(ui.dialog):
         self._build_ui()
 
     def _render_model_list(self) -> None:
+        """Render provider-grouped model options (dsh selector parity)."""
         self.model_list_container.clear()
-        filtered = [
-            m
-            for m in self.available_models
-            if not self.search_query or self.search_query in m.lower()
+        query = self.search_query
+        options = [
+            opt
+            for opt in self.available_models
+            if not query
+            or query in opt.label().lower()
+            or query in opt.id.lower()
+            or query in opt.provider.lower()
         ]
         with self.model_list_container:
-            for m in filtered:
-                is_selected = m == self.selected_model
-                with (
-                    ui.row()
-                    .classes(
-                        "w-full items-center justify-between px-3 py-2 rounded-xl cursor-pointer "
+            if not options:
+                ui.label(
+                    "No model providers configured"
+                    if not self.available_models
+                    else "No models match your search"
+                ).classes("px-3 py-2 text-xs mth-ink-muted")
+                return
+            groups: dict[str, list[MthModelOption]] = {}
+            for opt in options:
+                groups.setdefault(opt.provider, []).append(opt)
+            for provider, group_options in groups.items():
+                ui.label(provider.upper()).classes(
+                    "px-1 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide "
+                    "mth-ink-muted"
+                )
+                for opt in group_options:
+                    self._render_model_row(opt)
+
+    def _render_model_row(self, opt: MthModelOption) -> None:
+        is_selected = opt.id == self.selected_model
+        with (
+            ui.row()
+            .classes(
+                "w-full items-center justify-between px-3 py-2 rounded-xl cursor-pointer "
+                + ("mth-row-selected border" if is_selected else "mth-row-hover")
+            )
+            .on("click", lambda _, model_id=opt.id: self._select_model(model_id))
+        ):
+            with ui.column().classes("gap-0 min-w-0"):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("memory", size="16px").classes(
+                        "mth-ink-accent" if is_selected else "mth-ink-muted"
+                    )
+                    ui.label(opt.label()).classes(
+                        "mth-font-mono text-xs "
                         + (
-                            "mth-row-selected border"
+                            "mth-ink-primary font-semibold"
                             if is_selected
-                            else "mth-row-hover"
+                            else "mth-ink-secondary"
                         )
                     )
-                    .on("click", lambda _, model_name=m: self._select_model(model_name))
-                ):
-                    with ui.row().classes("items-center gap-2"):
-                        ui.icon("memory", size="16px").classes(
-                            "mth-ink-accent" if is_selected else "mth-ink-muted"
+                    if opt.badge:
+                        ui.label(opt.badge).classes(
+                            "text-[9px] px-1.5 py-0.5 rounded-full "
+                            "mth-recessed mth-ink-accent"
                         )
-                        ui.label(m).classes(
-                            "mth-font-mono text-xs "
-                            + (
-                                "mth-ink-primary font-semibold"
-                                if is_selected
-                                else "mth-ink-secondary"
-                            )
-                        )
-                    if is_selected:
-                        ui.icon("check", size="16px").classes("mth-ink-accent")
+                if opt.description:
+                    ui.label(opt.description).classes(
+                        "text-[10px] mth-ink-muted truncate max-w-[300px]"
+                    )
+            if is_selected:
+                ui.icon("check", size="16px").classes("mth-ink-accent")
 
     def _select_model(self, model_name: str) -> None:
         self.selected_model = model_name
@@ -176,11 +206,15 @@ class MthComposer(ui.column):
         on_teamwork_toggle: Callable[[bool], Any] | None = None,
         on_attachment_add: Callable[[MthAttachment], Any] | None = None,
         on_attachment_remove: Callable[[str], Any] | None = None,
+        on_goal_change: Callable[[MthGoalState], Any] | None = None,
+        on_queue_message: Callable[[MthQueuedMessage], Any] | None = None,
+        on_send_with_attachments: Callable[[str, list[MthAttachment]], Any]
+        | None = None,
         slash_commands: list[str] | None = None,
         placeholder: str = "Ask anything, / for commands, @ for files...",
         metrics: MthSessionStats | None = None,
         current_model: str = "default-chat",
-        available_models: list[str] | None = None,
+        available_models: list[MthModelOption] | None = None,
         permission_preset: str = "workspace-write",
         context_occupancy: MthContextOccupancy | None = None,
     ) -> None:
@@ -193,8 +227,13 @@ class MthComposer(ui.column):
         self.on_teamwork_toggle = on_teamwork_toggle
         self.on_attachment_add = on_attachment_add
         self.on_attachment_remove = on_attachment_remove
+        self.on_goal_change = on_goal_change
+        self.on_queue_message = on_queue_message
+        self.on_send_with_attachments = on_send_with_attachments
+        self.last_submitted_attachments: list[MthAttachment] = []
 
         self.slash_commands = slash_commands or [
+            "/model",
             "/plan",
             "/goal",
             "/compact",
@@ -205,12 +244,7 @@ class MthComposer(ui.column):
         ]
         self.is_running = False
         self.current_model = current_model
-        self.available_models = available_models or [
-            "default-chat",
-            "reasoner-pro",
-            "gpt-4o",
-            "claude-3-5-sonnet",
-        ]
+        self.available_models: list[MthModelOption] = list(available_models or [])
         self.reasoning_effort = "medium"
         self.permission_preset = permission_preset
         self.plan_mode = False
@@ -426,7 +460,7 @@ class MthComposer(ui.column):
             with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
                 for val, lbl in preset_labels.items():
                     with ui.menu_item(
-                        on_click=lambda _, v=val: self._set_permission(v)
+                        on_click=lambda _, v=val: self._request_permission_change(v)
                     ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
                         with ui.row().classes(
                             "w-full items-center justify-between gap-2"
@@ -449,57 +483,61 @@ class MthComposer(ui.column):
         )
         self._update_model_btn_label()
 
+    def _selected_model_option(self) -> MthModelOption | None:
+        """Return the catalog entry matching ``current_model``, or None."""
+        for opt in self.available_models:
+            if opt.id == self.current_model:
+                return opt
+        return None
+
     def _update_model_btn_label(self) -> None:
         self.model_btn.clear()
+        selected_opt = self._selected_model_option()
+        display_label = selected_opt.label() if selected_opt else "Select model"
         with self.model_btn:
-            with ui.row().classes("items-center gap-1.5 flex-nowrap"):
-                ui.label(self.current_model).classes(
-                    "text-xs mth-font-mono mth-ink-primary"
-                )
-                if self.reasoning_effort:
-                    ui.label(self.reasoning_effort.capitalize()).classes(
-                        "text-[11px] mth-ink-muted"
+            with ui.row().classes("items-center gap-1.5 flex-nowrap max-w-[260px]"):
+                if selected_opt and selected_opt.badge:
+                    ui.label(selected_opt.badge).classes(
+                        "text-[9px] px-1.5 py-0.5 rounded-full mth-recessed mth-ink-accent shrink-0"
                     )
-                ui.icon("keyboard_arrow_down", size="14px").classes("mth-ink-muted")
+                ui.label(display_label).classes(
+                    "text-xs mth-ink-primary truncate"
+                    if selected_opt
+                    else "text-xs mth-ink-secondary"
+                )
+                if selected_opt and self.reasoning_effort:
+                    ui.label(self.reasoning_effort.capitalize()).classes(
+                        "text-[11px] mth-ink-muted shrink-0"
+                    )
+                ui.icon("keyboard_arrow_down", size="14px").classes(
+                    "mth-ink-muted shrink-0"
+                )
 
             # DSH 3-row anchored Model & Effort menu
             with ui.menu().classes("mth-menu-surface p-1.5 min-w-[260px]"):
                 # Row 1: Model selector submenu / dialog
-                with ui.menu_item().classes(
+                with ui.menu_item(auto_close=False).classes(
                     "mth-row-hover rounded-lg px-2.5 py-2 text-xs"
                 ):
                     with ui.row().classes("w-full items-center justify-between gap-3"):
                         ui.label("Model").classes("mth-ink-secondary")
-                        with ui.row().classes("items-center gap-1"):
-                            ui.label(self.current_model).classes(
-                                "mth-font-mono mth-ink-primary font-medium"
+                        with ui.row().classes(
+                            "items-center gap-1 max-w-[180px] flex-nowrap"
+                        ):
+                            ui.label(display_label).classes(
+                                "mth-ink-primary truncate"
+                                if selected_opt
+                                else "mth-ink-muted"
                             )
                             ui.icon("chevron_right", size="15px").classes(
-                                "mth-ink-muted"
+                                "mth-ink-muted shrink-0"
                             )
                     with (
                         ui.menu()
                         .props("anchor='top end' self='top start'")
-                        .classes("mth-menu-surface p-1.5 min-w-[210px]")
+                        .classes("mth-menu-surface p-1.5 min-w-[240px] max-w-[320px]")
                     ):
-                        for m in self.available_models:
-                            with ui.menu_item(
-                                on_click=lambda _, mdl=m: self._handle_model_selected(
-                                    mdl, self.reasoning_effort
-                                )
-                            ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"):
-                                with ui.row().classes(
-                                    "w-full items-center justify-between gap-2"
-                                ):
-                                    ui.label(m).classes(
-                                        "mth-font-mono mth-ink-primary font-semibold"
-                                        if m == self.current_model
-                                        else "mth-font-mono mth-ink-secondary"
-                                    )
-                                    if m == self.current_model:
-                                        ui.icon("check", size="14px").classes(
-                                            "mth-ink-accent"
-                                        )
+                        self._render_model_menu_pane()
                         ui.separator().classes("my-1 opacity-30")
                         ui.menu_item(
                             "Browse models...",
@@ -507,7 +545,7 @@ class MthComposer(ui.column):
                         ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs")
 
                 # Row 2: Effort submenu
-                with ui.menu_item().classes(
+                with ui.menu_item(auto_close=False).classes(
                     "mth-row-hover rounded-lg px-2.5 py-2 text-xs"
                 ):
                     with ui.row().classes("w-full items-center justify-between gap-3"):
@@ -559,14 +597,25 @@ class MthComposer(ui.column):
         if self.on_teamwork_toggle:
             self.on_teamwork_toggle(enabled)
 
-    def _render_slash_popover(self) -> None:
+    def _render_slash_popover(self, query: str = "") -> None:
         self.slash_popover.clear()
+        needle = query.strip().lower()
+        matching = [
+            token
+            for token in self.slash_commands
+            if not needle or token.lower().startswith(needle)
+        ]
         with self.slash_popover:
             ui.label("Commands & Skills").classes(
                 "text-[11px] font-semibold mth-ink-muted px-2 py-1"
             )
             cmd_map = {c.token: c for c in DEFAULT_COMMANDS}
-            for token in self.slash_commands:
+            if not matching:
+                ui.label("No matching commands").classes(
+                    "px-2.5 py-1.5 text-xs mth-ink-muted"
+                )
+                return
+            for token in matching:
                 desc = cmd_map[token].description if token in cmd_map else "Run command"
                 with (
                     ui.row()
@@ -580,13 +629,24 @@ class MthComposer(ui.column):
                     )
                     ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
 
-    def _render_ref_popover(self) -> None:
+    def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
+        needle = query.strip().lower()
+        files = [p for p in self.available_files if not needle or needle in p.lower()][
+            :8
+        ]
+        sessions = [
+            s for s in self.available_sessions if not needle or needle in s.lower()
+        ][:4]
         with self.ref_popover:
             ui.label("Workspace files").classes(
                 "text-[11px] font-semibold mth-ink-muted px-2 py-1"
             )
-            for path in self.available_files[:8]:
+            if not files and not sessions:
+                ui.label("No matching files or sessions").classes(
+                    "px-2.5 py-1.5 text-xs mth-ink-muted"
+                )
+            for path in files:
                 with (
                     ui.row()
                     .classes(
@@ -596,11 +656,11 @@ class MthComposer(ui.column):
                 ):
                     ui.icon("description", size="14px").classes("mth-ink-muted")
                     ui.label(f"@{path}").classes("mth-font-mono mth-ink-primary")
-            if self.available_sessions:
+            if sessions:
                 ui.label("Sessions").classes(
                     "text-[11px] font-semibold mth-ink-muted px-2 py-1 mt-1"
                 )
-                for sess in self.available_sessions[:4]:
+                for sess in sessions:
                     with (
                         ui.row()
                         .classes(
@@ -620,8 +680,9 @@ class MthComposer(ui.column):
         if not cleaned.startswith("@"):
             cleaned = f"@{cleaned}"
         existing = self.input.value or ""
-        if existing.endswith("@"):
-            existing = existing[:-1]
+        at_idx = existing.rfind("@")
+        if at_idx != -1 and " " not in existing[at_idx:]:
+            existing = existing[:at_idx]
         self.input.set_value(f"{existing.rstrip()} {cleaned} ".lstrip())
         self.ref_popover.classes(add="hidden")
 
@@ -648,12 +709,153 @@ class MthComposer(ui.column):
         )
         dialog.open()
 
+    def set_available_models(
+        self,
+        options: list[MthModelOption],
+        current: str | None = None,
+    ) -> None:
+        """Swap in the host-discovered catalog and refresh the trigger label.
+
+        A current selection no longer served by any mounted provider falls
+        back to the first discovered entry; an empty catalog keeps the last
+        selection (nothing to choose from yet).
+        """
+        self.available_models = list(options)
+        if current is not None:
+            self.current_model = current
+        elif self.available_models:
+            served = {opt.id for opt in self.available_models}
+            if self.current_model not in served:
+                self.current_model = self.available_models[0].id
+        self._update_model_btn_label()
+
+    def _model_options_by_provider(self) -> list[tuple[str, list[MthModelOption]]]:
+        """Group catalog options by provider route, preserving discovery order."""
+        groups: dict[str, list[MthModelOption]] = {}
+        for opt in self.available_models:
+            groups.setdefault(opt.provider, []).append(opt)
+        return list(groups.items())
+
+    def _render_model_menu_pane(self) -> None:
+        """Render the model submenu pane, showing inline search when > 4 models (dsh parity)."""
+        if len(self.available_models) > 4:
+            search_in = (
+                ui.input(placeholder="Search models...")
+                .props("dense borderless clearable")
+                .classes(
+                    "w-full px-2 py-1 text-xs mth-ink-primary border-b mth-border-seam mb-1"
+                )
+            )
+            items_box = ui.column().classes(
+                "w-full gap-0.5 max-h-[260px] overflow-y-auto"
+            )
+
+            def _refresh(_e: Any = None) -> None:
+                items_box.clear()
+                with items_box:
+                    self._render_model_menu_items(str(search_in.value or ""))
+
+            search_in.on("input", _refresh)
+            search_in.on("update:model-value", _refresh)
+            _refresh()
+        else:
+            self._render_model_menu_items()
+
+    def _render_model_menu_items(self, query: str = "") -> None:
+        """Render provider-grouped model entries (dsh selector parity)."""
+        if not self.available_models:
+            ui.label("No models available.").classes("px-3 py-2 text-xs mth-ink-muted")
+            return
+        needle = query.strip().lower()
+        any_rendered = False
+        for provider, options in self._model_options_by_provider():
+            filtered = [
+                opt
+                for opt in options
+                if not needle
+                or needle in opt.label().lower()
+                or needle in opt.id.lower()
+                or needle in provider.lower()
+            ]
+            if not filtered:
+                continue
+            any_rendered = True
+            ui.label(provider.upper()).classes(
+                "px-2.5 pt-1.5 pb-0.5 text-[10px] uppercase tracking-wide mth-ink-muted"
+            )
+            for opt in filtered:
+                is_selected = opt.id == self.current_model
+                with ui.menu_item(
+                    on_click=lambda _, mdl=opt.id: self._handle_model_selected(
+                        mdl, self.reasoning_effort
+                    )
+                ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"):
+                    with ui.row().classes(
+                        "w-full items-center justify-between gap-2 flex-nowrap"
+                    ):
+                        ui.label(opt.label()).classes(
+                            "mth-ink-primary truncate"
+                            if is_selected
+                            else "mth-ink-secondary truncate"
+                        )
+                        with ui.row().classes("items-center gap-1 shrink-0"):
+                            if opt.badge:
+                                ui.label(opt.badge).classes(
+                                    "text-[9px] px-1.5 py-0.5 rounded-full "
+                                    "mth-recessed mth-ink-accent"
+                                )
+                            if is_selected:
+                                ui.icon("check", size="14px").classes("mth-ink-accent")
+        if not any_rendered:
+            ui.label("No models match your search").classes(
+                "px-3 py-2 text-xs mth-ink-muted"
+            )
+
     def _handle_model_selected(self, model: str, effort: str) -> None:
         self.current_model = model
         self.reasoning_effort = effort
         self._update_model_btn_label()
         if self.on_model_change:
             self.on_model_change(model, effort)
+
+    def _request_permission_change(self, preset: str) -> None:
+        """Confirm elevated permission presets (full-access / auto) before enabling (dsh parity)."""
+        if preset not in ("full-access", "auto") or preset == self.permission_preset:
+            self._set_permission(preset)
+            return
+        title = (
+            "Enable Full Access?"
+            if preset == "full-access"
+            else "Enable Auto Approval?"
+        )
+        desc = (
+            "Full Access allows shell commands and file mutations without interactive approval prompts."
+            if preset == "full-access"
+            else "Auto approves standard workspace actions automatically without per-tool confirmation."
+        )
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[400px] max-w-[92vw] mth-elevated p-4 rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("shield", size="18px").classes("mth-ink-warn")
+                ui.label(title).classes("text-sm font-semibold mth-ink-primary")
+            ui.label(desc).classes("text-xs mth-ink-secondary leading-relaxed")
+            with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                ui.button("Cancel", on_click=dialog.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("mth-ink-secondary")
+
+                def _confirm() -> None:
+                    self._set_permission(preset)
+                    dialog.close()
+
+                ui.button("Confirm", on_click=_confirm).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-accent px-4")
+        dialog.open()
 
     def _set_permission(self, preset: str) -> None:
         self.permission_preset = preset
@@ -734,13 +936,75 @@ class MthComposer(ui.column):
             self.on_attachment_remove(attachment_id)
 
     def _handle_attach_click(self) -> None:
-        self.add_attachment(
-            name="workspace-context.txt", size_bytes=1024, is_image=False
-        )
+        """Open file upload & workspace file attachment dialog (dsh parity)."""
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[420px] max-w-[92vw] mth-elevated p-4 rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes(
+                "w-full items-center justify-between pb-1 border-b mth-border-seam"
+            ):
+                with ui.row().classes("items-center gap-2"):
+                    ui.icon("attach_file", size="18px").classes("mth-ink-accent")
+                    ui.label("Attach files & context").classes(
+                        "text-sm font-semibold mth-ink-primary"
+                    )
+                ui.button(icon="close", on_click=dialog.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+
+            def _on_upload(e: Any) -> None:
+                name = str(getattr(e, "name", "") or "uploaded-file")
+                content = getattr(e, "content", None)
+                size = 0
+                if content is not None and hasattr(content, "read"):
+                    data = content.read()
+                    size = len(data) if data else 0
+                is_img = name.lower().endswith(
+                    (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+                )
+                self.add_attachment(name=name, size_bytes=size, is_image=is_img)
+                dialog.close()
+
+            ui.upload(
+                label="Upload from device",
+                auto_upload=True,
+                on_upload=_on_upload,
+            ).props("flat bordered").classes("w-full mth-recessed rounded-xl text-xs")
+
+            if self.available_files:
+                ui.label("Or attach from workspace").classes(
+                    "text-[11px] font-semibold mth-ink-muted pt-1"
+                )
+                with ui.column().classes("w-full max-h-[160px] overflow-y-auto gap-1"):
+                    for fname in self.available_files[:8]:
+
+                        def _attach_ws(_e: Any = None, f: str = fname) -> None:
+                            is_img = f.lower().endswith(
+                                (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+                            )
+                            self.add_attachment(name=f, size_bytes=0, is_image=is_img)
+                            dialog.close()
+
+                        with (
+                            ui.row()
+                            .classes(
+                                "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                            )
+                            .on("click", _attach_ws)
+                        ):
+                            ui.icon("description", size="14px").classes("mth-ink-muted")
+                            ui.label(fname).classes(
+                                "mth-font-mono mth-ink-primary truncate"
+                            )
+        dialog.open()
 
     def _toggle_slash_commands(self) -> None:
         is_hidden = "hidden" in self.slash_popover.classes
         if is_hidden:
+            self._render_slash_popover()
             self.slash_popover.classes(remove="hidden")
             self.ref_popover.classes(add="hidden")
         else:
@@ -750,8 +1014,10 @@ class MthComposer(ui.column):
         args = getattr(e, "args", None)
         val = args if isinstance(args, str) else (self.input.value or "")
         if val.startswith("/"):
+            cmd_prefix = val.split()[0]
+            self._render_slash_popover(cmd_prefix)
             self.slash_popover.classes(remove="hidden")
-            self.slash_container.classes(remove="hidden")
+            self.slash_container.classes(add="hidden")
             self.ref_popover.classes(add="hidden")
             if val.startswith("/plan"):
                 self.hint_label.text = "[outline steps before tool execution]"
@@ -761,21 +1027,40 @@ class MthComposer(ui.column):
                 self.hint_label.classes(remove="hidden")
             else:
                 self.hint_label.classes(add="hidden")
-        elif val.endswith("@"):
-            self.ref_popover.classes(remove="hidden")
-            self.slash_popover.classes(add="hidden")
-            self.slash_container.classes(add="hidden")
-            self.hint_label.classes(add="hidden")
         else:
-            self.slash_popover.classes(add="hidden")
-            self.ref_popover.classes(add="hidden")
-            self.slash_container.classes(add="hidden")
-            self.hint_label.classes(add="hidden")
+            at_idx = val.rfind("@")
+            if (
+                at_idx != -1
+                and (at_idx == 0 or val[at_idx - 1].isspace())
+                and " " not in val[at_idx:]
+            ):
+                self._render_ref_popover(val[at_idx + 1 :])
+                self.ref_popover.classes(remove="hidden")
+                self.slash_popover.classes(add="hidden")
+                self.slash_container.classes(add="hidden")
+                self.hint_label.classes(add="hidden")
+            else:
+                self.slash_popover.classes(add="hidden")
+                self.ref_popover.classes(add="hidden")
+                self.slash_container.classes(add="hidden")
+                self.hint_label.classes(add="hidden")
 
     def _select_slash_command(self, cmd: str) -> None:
-        self.input.set_value(f"{cmd} ")
         self.slash_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
+        if cmd == "/model":
+            self.input.set_value("")
+            self._open_model_dialog()
+            return
+        if cmd == "/plan":
+            self.input.set_value("")
+            self._toggle_plan_mode()
+            return
+        if cmd == "/goal":
+            self.input.set_value("")
+            self._open_goal_dialog()
+            return
+        self.input.set_value(f"{cmd} ")
 
     def _handle_keydown(self, e: Any) -> None:
         args = getattr(e, "args", {}) or {}
@@ -799,18 +1084,55 @@ class MthComposer(ui.column):
         val = self.input.value or ""
         return val.strip()
 
+    def pop_next_queued(self) -> MthQueuedMessage | None:
+        """Remove and return the next queued message, refreshing the Queue Dock."""
+        if not self.queued_messages:
+            return None
+        nxt = self.queued_messages.pop(0)
+        self.set_queued_messages(self.queued_messages, on_remove=self._remove_queued)
+        return nxt
+
+    def _remove_queued(self, msg_id: str) -> None:
+        remaining = [m for m in self.queued_messages if m.id != msg_id]
+        self.set_queued_messages(remaining, on_remove=self._remove_queued)
+
     def submit(self) -> None:
-        """Submit the current prompt to the turn loop."""
+        """Submit the current prompt to the turn loop (or queue while busy)."""
         text = self.get_text()
         if not text and not self.attachments:
             return
-        self.input.set_value("")
         self.slash_popover.classes(add="hidden")
         self.ref_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         self.hint_label.classes(add="hidden")
+        if text == "/model":
+            self.input.set_value("")
+            self._open_model_dialog()
+            return
+        if text == "/plan":
+            self.input.set_value("")
+            self._toggle_plan_mode()
+            return
+        if text == "/goal":
+            self.input.set_value("")
+            self._open_goal_dialog()
+            return
+        self.input.set_value("")
+        submitted_attachments = list(self.attachments)
+        self.last_submitted_attachments = submitted_attachments
         self.attachments.clear()
         self._render_attachments()
+        if self.is_running and self.busy_send_mode == "queue":
+            queued = MthQueuedMessage(id=str(uuid.uuid4())[:8], text=text)
+            self.queued_messages.append(queued)
+            self.set_queued_messages(
+                self.queued_messages, on_remove=self._remove_queued
+            )
+            if self.on_queue_message:
+                self.on_queue_message(queued)
+            return
+        if self.on_send_with_attachments:
+            self.on_send_with_attachments(text, submitted_attachments)
         if self.on_send:
             self.on_send(text)
 
@@ -820,13 +1142,14 @@ class MthComposer(ui.column):
             self.on_abort()
 
     def set_running(self, running: bool) -> None:
-        """Toggle action button between running (abort) and idle (send)."""
+        """Toggle between single Stop button (running) and Ember Send button (idle)."""
         self.is_running = running
         if running:
-            self.action_btn.props("icon=stop").tooltip("Stop (Esc)")
+            self.action_btn.classes(add="hidden")
             self.stop_btn.classes(remove="hidden")
         else:
             self.action_btn.props("icon=arrow_upward").tooltip("Send (Enter)")
+            self.action_btn.classes(remove="hidden")
             self.stop_btn.classes(add="hidden")
 
     def update_metrics(self, metrics: MthSessionStats) -> None:
@@ -959,6 +1282,8 @@ class MthComposer(ui.column):
         command_detail: str | None = None,
         on_allow: Callable[[str], Any] | None = None,
         on_reject: Callable[[str], Any] | None = None,
+        on_allow_session: Callable[[str], Any] | None = None,
+        digest: str | None = None,
     ) -> MthApprovalPanel:
         """Display an approval takeover card above the composer."""
         self.takeover_slot.clear()
@@ -970,12 +1295,95 @@ class MthComposer(ui.column):
                 command_detail=command_detail,
                 on_allow=on_allow,
                 on_reject=on_reject,
+                on_allow_session=on_allow_session,
+                digest=digest,
             )
         return panel
 
     def clear_approval(self) -> None:
         """Dismiss any active composer takeover card."""
         self.takeover_slot.clear()
+
+    def show_user_question(
+        self,
+        question_id: str,
+        question: str,
+        options: list[str] | None = None,
+        *,
+        on_answer: Callable[[dict[str, Any]], Any] | None = None,
+        on_skip: Callable[[str], Any] | None = None,
+    ) -> None:
+        """Display DSH-parity composer-attached User Question takeover card."""
+        self.takeover_slot.clear()
+        selected: list[str] = []
+        with self.takeover_slot:
+            with (
+                ui.card()
+                .classes("w-full mth-elevated rounded-2xl p-3.5 gap-2")
+                .style("border-color: var(--mg-status-warn-fg);")
+            ):
+                with ui.row().classes("w-full items-center justify-between"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon("help_outline", size="16px").classes("mth-ink-warn")
+                        ui.label("Question from agent").classes(
+                            "text-xs font-semibold mth-ink-warn"
+                        )
+                    ui.button(
+                        "Skip",
+                        on_click=lambda: self._settle_question(
+                            question_id, None, on_answer=on_answer, on_skip=on_skip
+                        ),
+                    ).props("dense flat no-caps size=xs").classes("mth-ink-muted")
+                ui.label(question).classes("text-sm font-medium mth-ink-primary")
+                for opt in options or []:
+
+                    def _toggle(val: bool, o: str = opt) -> None:
+                        if val and o not in selected:
+                            selected.append(o)
+                        elif not val and o in selected:
+                            selected.remove(o)
+
+                    ui.checkbox(
+                        opt, on_change=lambda e, f=_toggle: f(bool(e.value))
+                    ).props("dense size=sm").classes("text-xs mth-ink-primary")
+                custom_in = (
+                    ui.input(placeholder="Or type a custom response...")
+                    .props("dense outlined")
+                    .classes("w-full text-xs")
+                )
+                with ui.row().classes("w-full justify-end gap-2 pt-1"):
+                    ui.button(
+                        "Submit Answer",
+                        on_click=lambda: self._settle_question(
+                            question_id,
+                            {
+                                "questionId": question_id,
+                                "selected": list(selected),
+                                "custom": str(custom_in.value or "").strip(),
+                            },
+                            on_answer=on_answer,
+                            on_skip=on_skip,
+                        ),
+                    ).props("dense unelevated no-caps size=sm").classes(
+                        "mth-btn-accent px-4"
+                    )
+
+    def _settle_question(
+        self,
+        question_id: str,
+        payload: dict[str, Any] | None,
+        *,
+        on_answer: Callable[[dict[str, Any]], Any] | None = None,
+        on_skip: Callable[[str], Any] | None = None,
+    ) -> None:
+        self.takeover_slot.clear()
+        if payload is None:
+            if on_skip:
+                on_skip(question_id)
+            elif on_answer:
+                on_answer({"questionId": question_id, "skipped": True})
+        elif on_answer:
+            on_answer(payload)
 
     def show_plan_review(
         self,
@@ -1108,11 +1516,14 @@ class MthComposer(ui.column):
             def _save() -> None:
                 obj = str(goal_input.value or "").strip()
                 if obj:
+                    new_goal = MthGoalState(objective=obj, active=True, round_count=1)
                     self.set_goal(
-                        MthGoalState(objective=obj, active=True, round_count=1),
+                        new_goal,
                         on_toggle_pause=self._toggle_goal_pause,
-                        on_clear=lambda: self.set_goal(MthGoalState()),
+                        on_clear=self._clear_goal,
                     )
+                    if self.on_goal_change:
+                        self.on_goal_change(new_goal)
                 dialog.close()
 
             with ui.row().classes("w-full justify-end gap-2"):
@@ -1124,14 +1535,23 @@ class MthComposer(ui.column):
                 ).classes("mth-btn-accent px-4")
         dialog.open()
 
+    def _clear_goal(self) -> None:
+        cleared = MthGoalState()
+        self.set_goal(cleared)
+        if self.on_goal_change:
+            self.on_goal_change(cleared)
+
     def _toggle_goal_pause(self) -> None:
-        self.set_goal(
-            MthGoalState(
-                objective=self.goal.objective,
-                active=self.goal.active,
-                paused=not self.goal.paused,
-                round_count=self.goal.round_count,
-            ),
-            on_toggle_pause=self._toggle_goal_pause,
-            on_clear=lambda: self.set_goal(MthGoalState()),
+        updated = MthGoalState(
+            objective=self.goal.objective,
+            active=self.goal.active,
+            paused=not self.goal.paused,
+            round_count=self.goal.round_count,
         )
+        self.set_goal(
+            updated,
+            on_toggle_pause=self._toggle_goal_pause,
+            on_clear=self._clear_goal,
+        )
+        if self.on_goal_change:
+            self.on_goal_change(updated)

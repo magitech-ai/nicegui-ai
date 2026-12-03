@@ -9,6 +9,13 @@ from .state import MthCommandItem
 
 DEFAULT_COMMANDS: list[MthCommandItem] = [
     MthCommandItem(
+        token="/model",
+        name="Model & Effort",
+        description="Switch model and reasoning effort for this session",
+        category="Settings",
+        badge="Model",
+    ),
+    MthCommandItem(
         token="/plan",
         name="Plan Mode",
         description="Switch to Planning mode before taking action",
@@ -79,20 +86,18 @@ class MthCommandFastpicker(ui.dialog):
         with (
             self,
             ui.card().classes(
-                "w-[420px] max-h-[460px] bg-[#141722] border border-[#262c3d] p-3 rounded-2xl shadow-2xl flex flex-col gap-2.5 text-slate-100"
+                "w-[420px] max-h-[460px] mth-elevated p-3 rounded-2xl flex flex-col gap-2.5 mth-ink-primary"
             ),
         ):
             # 1. Search Header with autofocus
             with ui.row().classes(
-                "w-full items-center gap-2 px-1 pb-1 border-b border-[#232736]"
+                "w-full items-center gap-2 px-1 pb-1 border-b mth-border-seam"
             ):
-                ui.icon("search", size="16px").classes("text-slate-400")
+                ui.icon("search", size="16px").classes("mth-ink-muted")
                 self.search_input = (
                     ui.input(placeholder="Type a command or search...")
                     .props("dense borderless autofocus")
-                    .classes(
-                        "flex-grow text-sm text-white placeholder:text-slate-500 font-sans"
-                    )
+                    .classes("flex-grow text-sm mth-ink-primary")
                 )
                 self.search_input.on("input", self._on_search_change)
                 self.search_input.on("keydown.enter", self._on_enter)
@@ -102,7 +107,7 @@ class MthCommandFastpicker(ui.dialog):
                     icon="close",
                     on_click=self.close,
                 ).props("dense flat round size=xs").classes(
-                    "text-slate-400 hover:text-white"
+                    "mth-ink-muted hover:mth-ink-primary"
                 )
 
             # 2. Options list container
@@ -139,9 +144,9 @@ class MthCommandFastpicker(ui.dialog):
                 with ui.column().classes(
                     "w-full items-center justify-center py-6 gap-1"
                 ):
-                    ui.icon("search_off", size="24px").classes("text-slate-600")
+                    ui.icon("search_off", size="24px").classes("mth-ink-muted")
                     ui.label("No matching commands found").classes(
-                        "text-xs text-slate-400"
+                        "text-xs mth-ink-muted"
                     )
             return
 
@@ -153,30 +158,30 @@ class MthCommandFastpicker(ui.dialog):
         with self.list_container:
             for cat, cmds in categories.items():
                 ui.label(cat.upper()).classes(
-                    "text-[10px] font-mono font-semibold text-slate-500 tracking-wider px-2 pt-1"
+                    "text-[10px] font-semibold mth-ink-muted tracking-wider px-2 pt-1"
                 )
                 for cmd in cmds:
                     with (
                         ui.row()
                         .classes(
-                            "w-full items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer hover:bg-[#1f2535] transition-colors group"
+                            "w-full items-center justify-between px-2.5 py-1.5 rounded-lg cursor-pointer mth-row-hover transition-colors"
                         )
                         .on("click", lambda _, c=cmd: self._select_command(c))
                     ):
                         with ui.row().classes("items-center gap-2"):
                             ui.label(cmd.token).classes(
-                                "font-mono font-semibold text-xs text-blue-400 bg-blue-500/10 px-1.5 py-0.5 rounded border border-blue-500/20"
+                                "mth-font-mono font-semibold text-xs mth-ink-accent mth-recessed px-1.5 py-0.5 rounded border mth-border-seam"
                             )
                             with ui.column().classes("gap-0"):
                                 ui.label(cmd.name).classes(
-                                    "text-xs font-medium text-slate-200 group-hover:text-white"
+                                    "text-xs font-medium mth-ink-primary"
                                 )
                                 ui.label(cmd.description).classes(
-                                    "text-[11px] text-slate-400 group-hover:text-slate-300"
+                                    "text-[11px] mth-ink-secondary"
                                 )
                         if cmd.badge:
                             ui.label(cmd.badge).classes(
-                                "text-[10px] font-mono text-slate-400 bg-[#1b202c] px-1.5 py-0.5 rounded border border-[#2b3244]"
+                                "text-[10px] mth-font-mono mth-ink-muted mth-recessed px-1.5 py-0.5 rounded border mth-border-seam"
                             )
 
     def _on_search_change(self, e: Any) -> None:

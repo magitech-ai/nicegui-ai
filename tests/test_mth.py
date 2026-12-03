@@ -15,6 +15,7 @@ from nicegui_ai.mth.state import (
     MthAttachment,
     MthCommandItem,
     MthContextOccupancy,
+    MthModelOption,
     MthSession,
     MthToolCallItem,
     MthTurnItem,
@@ -334,13 +335,13 @@ def test_mth_composer_interaction():
     assert len(composer.attachments) == 1
     assert removed_attachments == [att.id]
 
-    # Submitting with attachment clears attachments
+    # Submitting with attachment clears attachments and preserves last submitted list
     composer.submit()
     assert len(composer.attachments) == 0
+    assert len(composer.last_submitted_attachments) == 1
 
-    # Test attach click helper
+    # Test attach click opens real upload & workspace file picker dialog
     composer._handle_attach_click()
-    assert len(composer.attachments) == 1
 
     # Context occupancy update
     occ = MthContextOccupancy(used_tokens=50000, context_window=100000)
@@ -416,7 +417,11 @@ def test_mth_command_fastpicker():
 def test_mth_model_select_dialog():
     """Verify MthModelSelectDialog search, reasoning effort toggle, and confirmation."""
     selected: list[tuple[str, str]] = []
-    models = ["default-chat", "reasoner-pro", "gpt-4o", "claude-3-5-sonnet"]
+    models = [
+        MthModelOption(provider="mock", id="default-chat", name="Default Chat"),
+        MthModelOption(provider="mock", id="reasoner-pro", name="Reasoner Pro"),
+        MthModelOption(provider="openrouter", id="nvidia/nemotron-3.5-super-vl:free"),
+    ]
     dialog = MthModelSelectDialog(
         current_model="default-chat",
         available_models=models,

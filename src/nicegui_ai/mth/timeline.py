@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -22,11 +24,28 @@ from .state import (
 from .tool_card import MthToolCard, create_tool_card
 
 DEFAULT_MODE_CARDS: tuple[tuple[str, str, str], ...] = (
-    ("default", "Standard", "Balanced everyday assistant for coding and reasoning"),
-    ("code", "Code", "Repository edits, tests, and terminal verification"),
-    ("research", "Research", "Deep file synthesis and read-only exploration"),
-    ("agent", "Agent", "Autonomous multi-step task execution"),
+    ("standard", "Standard", "Balanced coding and general agent profile"),
+    ("code", "Code", "Full coding tools, diff review, and trajectory enabled"),
+    ("research", "Research", "Read-heavy analysis with web and workspace tools"),
+    ("minimal", "Minimal", "Lightweight session with minimal tool surface"),
 )
+
+_SECRET_PATTERN = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_\-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_\-]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16})\b"
+)
+
+
+def mask_secrets(text: str) -> tuple[str, bool]:
+    """Mask pasted API keys/tokens (first 8 chars + bullets) for display (dsh ui-secret-mask parity)."""
+    found = False
+
+    def _replace(match: re.Match[str]) -> str:
+        nonlocal found
+        found = True
+        token = match.group(0)
+        return f"{token[:8]}{'•' * min(12, max(4, len(token) - 8))}"
+
+    return _SECRET_PATTERN.sub(_replace, text), found
 
 
 def clean_first_line(text: str) -> str:
@@ -118,6 +137,8 @@ class MthUserBubble(ui.column):
         self.on_copy = on_copy
         self.on_fork = on_fork
         self.on_edit = on_edit
+        self._masked_text, self._has_secrets = mask_secrets(turn.user_text)
+        self._revealed = False
         self.classes("w-full items-end gap-1 group")
         self._build_ui()
 
@@ -126,9 +147,20 @@ class MthUserBubble(ui.column):
             with ui.card().classes(
                 "mth-bubble-user px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[85%] text-sm shadow-none"
             ):
-                ui.label(self.turn.user_text).classes(
-                    "leading-relaxed whitespace-pre-wrap mth-ink-primary"
-                )
+                self._text_label = ui.label(
+                    self._masked_text if self._has_secrets else self.turn.user_text
+                ).classes("leading-relaxed whitespace-pre-wrap mth-ink-primary")
+                if self._has_secrets:
+                    with ui.row().classes("items-center gap-1 pt-1"):
+                        ui.icon("visibility_off", size="13px").classes("mth-ink-warn")
+                        self._reveal_btn = (
+                            ui.button(
+                                "Reveal secret",
+                                on_click=self._toggle_reveal,
+                            )
+                            .props("dense flat no-caps size=xs")
+                            .classes("text-[11px] mth-ink-warn px-1")
+                        )
 
             with ui.row().classes(
                 "items-center gap-1 text-[11px] mth-font-mono mth-ink-muted opacity-70 group-hover:opacity-100 transition-opacity pr-1"
@@ -154,6 +186,13 @@ class MthUserBubble(ui.column):
                     ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
                         "Edit prompt in composer"
                     )
+
+    def _toggle_reveal(self) -> None:
+        self._revealed = not self._revealed
+        self._text_label.set_text(
+            self.turn.user_text if self._revealed else self._masked_text
+        )
+        self._reveal_btn.set_text("Hide secret" if self._revealed else "Reveal secret")
 
     def _handle_copy(self) -> None:
         try:
@@ -326,12 +365,14 @@ class MthAssistantBubble(ui.column):
         on_copy: Callable[[str], Any] | None = None,
         on_fork: Callable[[str], Any] | None = None,
         on_feedback: Callable[[str, str], Any] | None = None,
+        on_retry: Callable[[str], Any] | None = None,
     ) -> None:
         super().__init__()
         self.turn = turn
         self.on_copy = on_copy
         self.on_fork = on_fork
         self.on_feedback = on_feedback
+        self.on_retry = on_retry
         self.classes("w-full gap-1 group")
         self._build_ui()
 
@@ -360,6 +401,13 @@ class MthAssistantBubble(ui.column):
                         "dense flat round size=xs"
                     ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
                         "Fork session at this turn"
+                    )
+
+                if self.on_retry:
+                    ui.button(icon="refresh", on_click=self._handle_retry).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Retry / regenerate response"
                     )
 
                 self.like_btn = (
@@ -417,6 +465,10 @@ class MthAssistantBubble(ui.column):
         if self.on_fork:
             self.on_fork(self.turn.turn_id)
 
+    def _handle_retry(self) -> None:
+        if self.on_retry:
+            self.on_retry(self.turn.turn_id)
+
     def _handle_feedback(self, rating: str) -> None:
         self.turn.feedback = None if self.turn.feedback == rating else rating
         self.like_btn.classes(
@@ -429,8 +481,66 @@ class MthAssistantBubble(ui.column):
             if self.turn.feedback == "dislike"
             else "mth-ink-muted hover:mth-ink-danger"
         )
-        if self.on_feedback and self.turn.feedback is not None:
-            self.on_feedback(self.turn.turn_id, self.turn.feedback)
+        if self.turn.feedback is not None:
+            if self.on_feedback:
+                self.on_feedback(self.turn.turn_id, self.turn.feedback)
+            self._open_feedback_dialog(self.turn.feedback)
+
+    def _open_feedback_dialog(self, rating: str) -> None:
+        """Open compact DSH-style feedback note dialog for detailed categorization."""
+        categories = (
+            ("Helpful", "Accurate", "Clear")
+            if rating == "like"
+            else ("Inaccurate", "Incomplete", "Off-topic", "Too slow")
+        )
+        chosen: list[str] = []
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes(
+                "w-[360px] max-w-[92vw] mth-elevated p-4 rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label(
+                    "Share positive feedback"
+                    if rating == "like"
+                    else "What could be improved?"
+                ).classes("text-xs font-semibold mth-ink-primary")
+                ui.button(icon="close", on_click=dlg.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+            with ui.row().classes("w-full gap-1.5 flex-wrap"):
+                for cat in categories:
+
+                    def _pick(c: str = cat) -> None:
+                        if c in chosen:
+                            chosen.remove(c)
+                        else:
+                            chosen.append(c)
+
+                    ui.button(cat, on_click=_pick).props(
+                        "dense flat no-caps size=xs"
+                    ).classes("mth-btn-neutral px-2.5 py-1 text-[11px]")
+            note_in = (
+                ui.input(placeholder="Optional note...")
+                .props("dense outlined")
+                .classes("w-full text-xs")
+            )
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Skip", on_click=dlg.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("mth-ink-secondary")
+
+                def _send() -> None:
+                    detail = f"{rating}:{','.join(chosen)}:{str(note_in.value or '').strip()}"
+                    if self.on_feedback and (chosen or note_in.value):
+                        self.on_feedback(self.turn.turn_id, detail)
+                    dlg.close()
+
+                ui.button("Submit", on_click=_send).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-accent px-3")
+        dlg.open()
 
     def _handle_copy(self) -> None:
         try:
@@ -697,14 +807,12 @@ class MthTrajectoryView(ui.column):
                     "w-full items-center justify-center py-12 mth-ink-muted gap-1.5"
                 ):
                     ui.icon("timeline", size="32px")
-                    ui.label("No trajectory events recorded yet.").classes(
-                        "text-xs mth-font-mono"
-                    )
+                    ui.label("No trajectory events recorded yet.").classes("text-xs")
                 return
 
             # Visual 3-Lane Swimlane Timeline (Input / Model / Tools)
             lane_colors = {
-                "Input": "var(--mg-accent-solar)",
+                "Input": "var(--mg-accent-solar-text)",
                 "Model": "var(--mg-accent-primary)",
                 "Tools": "var(--mg-status-pass-fg)",
             }
@@ -778,10 +886,11 @@ class MthTimeline(ui.element):
         on_starter_prompt: Callable[[str], Any] | None = None,
         on_select_workspace: Callable[[str], Any] | None = None,
         on_select_profile: Callable[[str], Any] | None = None,
+        on_retry_turn: Callable[[str], Any] | None = None,
         workspace_name: str = "default",
-        active_profile: str = "default",
+        active_profile: str = "standard",
         available_workspaces: list[str] | None = None,
-        work_details_mode: str = "collapsed",
+        work_details_mode: str = "standard",
     ) -> None:
         super().__init__("div")
         self.on_fork_turn = on_fork_turn
@@ -791,6 +900,7 @@ class MthTimeline(ui.element):
         self.on_starter_prompt = on_starter_prompt
         self.on_select_workspace = on_select_workspace
         self.on_select_profile = on_select_profile
+        self.on_retry_turn = on_retry_turn
         self.workspace_name = workspace_name
         self.active_profile = active_profile
         self.available_workspaces = list(available_workspaces or [workspace_name])
@@ -805,7 +915,9 @@ class MthTimeline(ui.element):
         self._reasoning_rows: dict[str, MthReasoningRow] = {}
         self._assistant_bubbles: dict[str, MthAssistantBubble] = {}
         self._error_containers: dict[str, ui.column] = {}
+        self._deliverables_containers: dict[str, ui.column] = {}
         self.running_tail: MthRunningTail | None = None
+        self._running_timer: Any = None
         self._hero_container: ui.column | None = None
         self._is_centered_empty: bool = True
 
@@ -877,7 +989,7 @@ class MthTimeline(ui.element):
                         )
                     ):
                         ui.icon("folder_open", size="15px").style(
-                            "color: var(--mg-accent-solar);"
+                            "color: var(--mg-accent-solar-text);"
                         )
                         ui.label(self.workspace_name).classes(
                             "mth-ink-primary font-medium"
@@ -903,7 +1015,10 @@ class MthTimeline(ui.element):
                                                 "mth-ink-accent"
                                             )
 
-                    mode_titles = {key: title for key, title, _ in DEFAULT_MODE_CARDS}
+                    mode_titles = {
+                        "default": "Standard",
+                        **{key: title for key, title, _ in DEFAULT_MODE_CARDS},
+                    }
                     current_mode_title = mode_titles.get(
                         self.active_profile, self.active_profile.title()
                     )
@@ -975,8 +1090,9 @@ class MthTimeline(ui.element):
             container.run_method("scrollIntoView", {"behavior": "smooth"})
 
     def set_work_details_mode(self, mode: str) -> None:
-        """Update DSH work-details collapse preference."""
+        """Update DSH work-details collapse preference (compact/standard/detailed/verbose + legacy)."""
         self.work_details_mode = mode
+        should_expand = mode in ("expanded", "detailed", "verbose")
         for turn_id, acc in self._work_accordions.items():
             if mode == "hide":
                 acc.set_visibility(False)
@@ -986,7 +1102,7 @@ class MthTimeline(ui.element):
                     turn and (turn.reasoning or turn.tool_calls or turn.is_deliberating)
                 )
                 acc.set_visibility(has_work)
-                acc.value = mode == "expanded"
+                acc.value = should_expand
 
     def render_session(self, session: MthSession | None) -> None:
         """Clear and render all turns of the given session (or empty hero)."""
@@ -1051,8 +1167,11 @@ class MthTimeline(ui.element):
                 )
                 work_acc = ui.expansion(
                     work_label,
-                    icon="auto_awesome",
-                    value=self.work_details_mode == "expanded" or turn.is_deliberating,
+                    icon="tune",
+                    value=(
+                        self.work_details_mode in ("expanded", "detailed", "verbose")
+                        or turn.is_deliberating
+                    ),
                 ).classes("w-full mth-elevated rounded-xl text-xs shadow-none")
                 work_acc.set_visibility(has_work and self.work_details_mode != "hide")
                 self._work_accordions[turn.turn_id] = work_acc
@@ -1080,14 +1199,18 @@ class MthTimeline(ui.element):
                     turn=turn,
                     on_fork=self.on_fork_turn,
                     on_feedback=self.on_feedback,
+                    on_retry=self.on_retry_turn,
                 )
                 self._assistant_bubbles[turn.turn_id] = assistant_bubble
 
+                deliv_box = ui.column().classes("w-full gap-1 empty:hidden")
+                self._deliverables_containers[turn.turn_id] = deliv_box
                 if turn.deliverables:
-                    MthDeliverablesCard(
-                        turn.deliverables,
-                        on_open_deliverable=self.on_open_deliverable,
-                    )
+                    with deliv_box:
+                        MthDeliverablesCard(
+                            turn.deliverables,
+                            on_open_deliverable=self.on_open_deliverable,
+                        )
 
         self.navigator.add_turn_mark(
             turn.turn_id,
@@ -1151,15 +1274,41 @@ class MthTimeline(ui.element):
         else:
             card.complete(result)
 
+    def add_deliverable(self, turn_id: str, item: MthDeliverableItem) -> None:
+        """Append a deliverable/changed-file card to an active or completed turn."""
+        turn = self.rendered_turns.get(turn_id)
+        box = self._deliverables_containers.get(turn_id)
+        if turn is None or box is None:
+            return
+        turn.deliverables.append(item)
+        box.clear()
+        with box:
+            MthDeliverablesCard(
+                turn.deliverables,
+                on_open_deliverable=self.on_open_deliverable,
+            )
+
     def start_running_tail(self, status_label: str = "Thinking...") -> None:
-        """Show active running status tail."""
+        """Show active running status tail with a live 1s elapsed stopwatch."""
         self.stop_running_tail()
         with self.content_column:
             self.running_tail = MthRunningTail(status_label=status_label)
+        try:
+            if getattr(core, "loop", None) is not None:
+                self._running_timer = ui.timer(
+                    1.0,
+                    lambda: self.running_tail.tick() if self.running_tail else None,
+                )
+        except Exception:
+            self._running_timer = None
         self.scroll_to_bottom()
 
     def stop_running_tail(self) -> None:
-        """Dismiss active running status tail."""
+        """Dismiss active running status tail and cancel its stopwatch timer."""
+        if self._running_timer is not None:
+            with contextlib.suppress(Exception):
+                self._running_timer.cancel()
+            self._running_timer = None
         if self.running_tail:
             self.running_tail.delete()
             self.running_tail = None

@@ -39,8 +39,9 @@ class MthToolCard(ui.card):
 
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
-                    color=self._get_status_color(),
-                ).classes("text-[10px] uppercase mth-font-mono")
+                ).classes(
+                    f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+                )
 
             with ui.expansion("Arguments", icon="code").classes(
                 "w-full text-xs mth-ink-secondary mt-1"
@@ -58,18 +59,27 @@ class MthToolCard(ui.card):
             self.output_container = ui.column().classes("w-full mt-2")
             self._render_output()
 
-    def _get_status_color(self) -> str:
+    def _get_status_badge_class(self) -> str:
         match self.tool_item.status:
             case ToolExecutionStatus.PENDING:
-                return "grey-7"
+                return "mth-badge-neutral"
             case ToolExecutionStatus.AWAITING_APPROVAL:
-                return "amber-8"
+                return "mth-badge-warn"
             case ToolExecutionStatus.EXECUTING:
-                return "deep-orange-7"
+                return "mth-badge-accent"
             case ToolExecutionStatus.COMPLETED:
-                return "teal-8"
+                return "mth-badge-pass"
             case ToolExecutionStatus.FAILED:
-                return "red-8"
+                return "mth-badge-danger"
+
+    def _get_status_color(self) -> str:
+        return self._get_status_badge_class()
+
+    def _sync_status_badge(self, label: str) -> None:
+        self.status_badge.set_text(label)
+        self.status_badge.classes(
+            replace=f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+        )
 
     def _render_approval_controls(self) -> None:
         self.approval_container.clear()
@@ -107,8 +117,7 @@ class MthToolCard(ui.card):
         """Trigger tool approval."""
         self.tool_item.approved = True
         self.tool_item.status = ToolExecutionStatus.EXECUTING
-        self.status_badge.set_text("Executing")
-        self.status_badge.props(f"color={self._get_status_color()}")
+        self._sync_status_badge("Executing")
         self._render_approval_controls()
         if self.on_approve:
             self.on_approve(self.tool_item.call_id)
@@ -118,8 +127,7 @@ class MthToolCard(ui.card):
         self.tool_item.approved = False
         self.tool_item.status = ToolExecutionStatus.FAILED
         self.tool_item.error = "Execution vetoed by user"
-        self.status_badge.set_text("Failed")
-        self.status_badge.props(f"color={self._get_status_color()}")
+        self._sync_status_badge("Failed")
         self._render_approval_controls()
         self._render_output()
         if self.on_veto:
@@ -129,8 +137,7 @@ class MthToolCard(ui.card):
         """Mark tool call complete with output."""
         self.tool_item.status = ToolExecutionStatus.COMPLETED
         self.tool_item.result = result
-        self.status_badge.set_text("Completed")
-        self.status_badge.props(f"color={self._get_status_color()}")
+        self._sync_status_badge("Completed")
         self._render_approval_controls()
         self._render_output()
 
@@ -138,8 +145,7 @@ class MthToolCard(ui.card):
         """Mark tool call failed with error message."""
         self.tool_item.status = ToolExecutionStatus.FAILED
         self.tool_item.error = error
-        self.status_badge.set_text("Failed")
-        self.status_badge.props(f"color={self._get_status_color()}")
+        self._sync_status_badge("Failed")
         self._render_approval_controls()
         self._render_output()
 
@@ -168,8 +174,9 @@ class BashToolCard(MthToolCard):
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
-                    color=self._get_status_color(),
-                ).classes("text-[10px] uppercase mth-font-mono")
+                ).classes(
+                    f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+                )
 
             if self.cwd:
                 ui.label(f"cwd: {self.cwd}").classes(
@@ -222,8 +229,9 @@ class FileMutationToolCard(MthToolCard):
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
-                    color=self._get_status_color(),
-                ).classes("text-[10px] uppercase mth-font-mono")
+                ).classes(
+                    f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+                )
 
             if self.diff_content:
                 with ui.expansion("View Diff", icon="difference").classes(
@@ -249,10 +257,12 @@ class AskQuestionToolCard(MthToolCard):
         self,
         tool_item: MthToolCallItem,
         on_answer: Callable[[dict[str, Any]], Any] | None = None,
+        on_skip: Callable[[str], Any] | None = None,
     ) -> None:
         self.question_text = str(tool_item.args.get("question", ""))
         self.options = list(tool_item.args.get("options", []))
         self.on_answer = on_answer
+        self.on_skip = on_skip
         self.selected_options: list[str] = []
         super().__init__(tool_item)
 
@@ -266,8 +276,9 @@ class AskQuestionToolCard(MthToolCard):
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
-                    color=self._get_status_color(),
-                ).classes("text-[10px] uppercase mth-font-mono")
+                ).classes(
+                    f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+                )
 
             ui.label(self.question_text).classes(
                 "text-sm mth-ink-primary font-medium my-2"
@@ -287,7 +298,11 @@ class AskQuestionToolCard(MthToolCard):
                 .classes("w-full text-xs mth-ink-primary")
             )
 
-            with ui.row().classes("w-full justify-end mt-2"):
+            with ui.row().classes("w-full justify-end gap-2 mt-2"):
+                ui.button(
+                    "Skip",
+                    on_click=self.skip_question,
+                ).props("dense flat no-caps size=sm").classes("mth-btn-neutral px-3")
                 ui.button(
                     "Submit Answer",
                     on_click=lambda: self.submit_answer(
@@ -315,6 +330,14 @@ class AskQuestionToolCard(MthToolCard):
         self.complete(json.dumps(answer_payload))
         if self.on_answer:
             self.on_answer(answer_payload)
+
+    def skip_question(self) -> None:
+        """Skip clarification request."""
+        self.complete(json.dumps({"skipped": True}))
+        if self.on_skip:
+            self.on_skip(self.tool_item.call_id)
+        elif self.on_answer:
+            self.on_answer({"skipped": True})
 
 
 class ReadToolCard(MthToolCard):
@@ -345,8 +368,9 @@ class ReadToolCard(MthToolCard):
                     )
                 self.status_badge = ui.badge(
                     self.tool_item.status.value.replace("_", " ").title(),
-                    color=self._get_status_color(),
-                ).classes("text-[10px] uppercase mth-font-mono")
+                ).classes(
+                    f"text-[10px] uppercase mth-font-mono {self._get_status_badge_class()}"
+                )
 
             self.approval_container = ui.row().classes(
                 "w-full items-center justify-end gap-2 mt-2"
@@ -368,6 +392,8 @@ class MthApprovalPanel(ui.card):
         command_detail: str | None = None,
         on_allow: Callable[[str], Any] | None = None,
         on_reject: Callable[[str], Any] | None = None,
+        on_allow_session: Callable[[str], Any] | None = None,
+        digest: str | None = None,
     ) -> None:
         super().__init__()
         self.call_id = call_id
@@ -376,6 +402,8 @@ class MthApprovalPanel(ui.card):
         self.command_detail = command_detail
         self.on_allow = on_allow
         self.on_reject = on_reject
+        self.on_allow_session = on_allow_session
+        self.digest = digest
         self.answered = False
 
         self.classes(
@@ -398,9 +426,14 @@ class MthApprovalPanel(ui.card):
                         "Answered" if self.answered else "Waiting for approval"
                     ).classes("text-xs font-semibold mth-ink-warn")
 
-                ui.label(self.tool_name).classes(
-                    "mth-font-mono text-[10px] mth-recessed px-2 py-0.5 rounded-full mth-ink-secondary"
-                )
+                with ui.row().classes("items-center gap-1.5"):
+                    if self.digest:
+                        ui.label(self.digest[:19]).classes(
+                            "mth-font-mono text-[10px] mth-recessed px-2 py-0.5 rounded-full mth-ink-muted"
+                        )
+                    ui.label(self.tool_name).classes(
+                        "mth-font-mono text-[10px] mth-recessed px-2 py-0.5 rounded-full mth-ink-secondary"
+                    )
 
             ui.label(self.reason).classes("text-xs font-medium mth-ink-primary")
 
@@ -418,6 +451,11 @@ class MthApprovalPanel(ui.card):
                     .props("dense no-caps flat size=sm")
                     .classes("mth-btn-neutral mth-ink-danger px-3")
                 )
+                self.session_allow_btn = (
+                    ui.button("Allow Session", on_click=self.allow_session)
+                    .props("dense no-caps flat size=sm")
+                    .classes("mth-btn-neutral mth-ink-primary px-3")
+                )
                 self.allow_btn = (
                     ui.button("Allow Once", on_click=self.allow)
                     .props("dense no-caps unelevated size=sm")
@@ -432,8 +470,24 @@ class MthApprovalPanel(ui.card):
         self.strip_label.text = "Allowed"
         self.dot.style("background: var(--mg-status-pass-fg);")
         self.reject_btn.disable()
+        self.session_allow_btn.disable()
         self.allow_btn.disable()
         if self.on_allow:
+            self.on_allow(self.call_id)
+
+    def allow_session(self) -> None:
+        """Trigger session-scoped authorization for the pending tool execution."""
+        if self.answered:
+            return
+        self.answered = True
+        self.strip_label.text = "Allowed for session"
+        self.dot.style("background: var(--mg-status-pass-fg);")
+        self.reject_btn.disable()
+        self.session_allow_btn.disable()
+        self.allow_btn.disable()
+        if self.on_allow_session:
+            self.on_allow_session(self.call_id)
+        elif self.on_allow:
             self.on_allow(self.call_id)
 
     def reject(self) -> None:
@@ -444,6 +498,7 @@ class MthApprovalPanel(ui.card):
         self.strip_label.text = "Rejected"
         self.dot.style("background: var(--mg-status-danger-fg);")
         self.reject_btn.disable()
+        self.session_allow_btn.disable()
         self.allow_btn.disable()
         if self.on_reject:
             self.on_reject(self.call_id)
@@ -453,6 +508,7 @@ def create_tool_card(
     tool: MthToolCallItem,
     on_approve: Callable[[str], Any] | None = None,
     on_veto: Callable[[str], Any] | None = None,
+    on_answer: Callable[[dict[str, Any]], Any] | None = None,
 ) -> MthToolCard:
     """Factory creating specialized or generic MthToolCard based on tool signature."""
     name = tool.name.lower()
@@ -462,8 +518,8 @@ def create_tool_card(
         return FileMutationToolCard(
             tool_item=tool, on_approve=on_approve, on_veto=on_veto
         )
-    if name in ("ask_question", "confirm", "prompt_user"):
-        return AskQuestionToolCard(tool_item=tool)
+    if name in ("ask_question", "ask_user_question", "confirm", "prompt_user"):
+        return AskQuestionToolCard(tool_item=tool, on_answer=on_answer)
     if name in ("read_file", "list_directory", "search", "search_web"):
         return ReadToolCard(tool_item=tool, on_approve=on_approve, on_veto=on_veto)
     return MthToolCard(tool_item=tool, on_approve=on_approve, on_veto=on_veto)
