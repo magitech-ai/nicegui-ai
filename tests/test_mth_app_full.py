@@ -206,10 +206,14 @@ def test_mth_app_rich_events_inspector_and_secret_masking():
     )
     app.inspector_drawer.set_tab("changes")
     app.inspector_drawer.set_tab("browser")
+    # dsh normalizes a bare host to a trailing slash; the guard pins that.
     app.inspector_drawer.browser_panel.navigate("http://127.0.0.1:8080")
-    assert app.inspector_drawer.browser_panel.current_url == "http://127.0.0.1:8080"
+    assert app.inspector_drawer.browser_panel.current_url == "http://127.0.0.1:8080/"
     app.inspector_drawer.browser_panel.navigate("javascript:alert(1)")
-    assert app.inspector_drawer.browser_panel.current_url == "http://127.0.0.1:8080"
+    assert app.inspector_drawer.browser_panel.current_url == "http://127.0.0.1:8080/"
+    assert app.inspector_drawer.browser_panel.error_message == (
+        "Only http and https URLs can be previewed."
+    )
 
     # Retry turn callback
     active = app.state.get_active_session()
