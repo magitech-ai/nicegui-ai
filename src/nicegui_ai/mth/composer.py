@@ -194,6 +194,30 @@ class MthModelSelectDialog(ui.dialog):
             self.on_select(self.selected_model, self.reasoning_effort)
 
 
+DEFAULT_PERMISSION_OPTIONS: list[dict[str, Any]] = [
+    {"value": "auto", "name": "Auto"},
+    {"value": "workspace-write", "name": "Workspace Write"},
+    {"value": "read-only", "name": "Read-Only"},
+    {"value": "full-access", "name": "Full Access"},
+]
+
+#: Presets whose enablement confirms first, keyed by host catalog vocabulary.
+ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
+    "full-access": (
+        "Enable Full Access?",
+        "Full Access allows shell commands and file mutations without interactive approval prompts.",
+    ),
+    "danger-full-access": (
+        "Enable Full Access?",
+        "Full file access without approval prompts; shell commands and file mutations run unconfined.",
+    ),
+    "auto": (
+        "Enable Auto Approval?",
+        "Auto approves standard workspace actions automatically without per-tool confirmation.",
+    ),
+}
+
+
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""
 
@@ -442,13 +466,10 @@ class MthComposer(ui.column):
                 self.stats_pills = MthStatsPills(metrics=metrics)
 
     def _build_permission_dropdown(self) -> None:
-        preset_labels = {
-            "auto": "Auto",
-            "workspace-write": "Workspace Write",
-            "read-only": "Read-Only",
-            "full-access": "Full Access",
-        }
-        current_label = preset_labels.get(self.permission_preset, "Workspace Write")
+        self._permission_options: list[dict[str, Any]] = list(
+            DEFAULT_PERMISSION_OPTIONS
+        )
+        current_label = self._permission_label(self.permission_preset)
 
         with (
             ui.button(current_label, icon="shield")
@@ -458,21 +479,49 @@ class MthComposer(ui.column):
             ) as self.perm_btn
         ):
             ui.icon("keyboard_arrow_down", size="14px").classes("ml-0.5 mth-ink-muted")
-            with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
-                for val, lbl in preset_labels.items():
-                    with ui.menu_item(
-                        on_click=lambda _, v=val: self._request_permission_change(v)
-                    ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
-                        with ui.row().classes(
-                            "w-full items-center justify-between gap-2"
-                        ):
-                            ui.label(lbl).classes(
-                                "mth-ink-primary font-medium"
-                                if self.permission_preset == val
-                                else "mth-ink-secondary"
-                            )
-                            if self.permission_preset == val:
-                                ui.icon("check", size="14px").classes("mth-ink-accent")
+            with ui.menu().classes(
+                "mth-menu-surface p-1.5 min-w-[200px]"
+            ) as self._permission_menu:
+                self._render_permission_menu_items()
+
+    def set_permission_presets(
+        self, options: list[dict[str, Any]], *, current: str | None = None
+    ) -> None:
+        """Render the host permission catalog; `current` selects the row."""
+        if options:
+            self._permission_options = list(options)
+        if current is not None:
+            self.permission_preset = current
+        self._render_permission_menu()
+
+    def _permission_label(self, value: str) -> str:
+        for option in self._permission_options:
+            if str(option.get("value", "")) == value:
+                return str(option.get("name") or value)
+        return value
+
+    def _render_permission_menu(self) -> None:
+        """Rebuild the dropdown label and menu rows from the current options."""
+        self.perm_btn.set_text(self._permission_label(self.permission_preset))
+        self._permission_menu.clear()
+        with self._permission_menu:
+            self._render_permission_menu_items()
+
+    def _render_permission_menu_items(self) -> None:
+        for option in self._permission_options:
+            value = str(option.get("value", ""))
+            label = str(option.get("name") or value)
+            with ui.menu_item(
+                on_click=lambda _, v=value: self._request_permission_change(v)
+            ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    ui.label(label).classes(
+                        "mth-ink-primary font-medium"
+                        if self.permission_preset == value
+                        else "mth-ink-secondary"
+                    )
+                    if self.permission_preset == value:
+                        ui.icon("check", size="14px").classes("mth-ink-accent")
 
     def _build_model_popover_button(self) -> None:
         self.model_btn = (
@@ -820,20 +869,15 @@ class MthComposer(ui.column):
             self.on_model_change(model, effort)
 
     def _request_permission_change(self, preset: str) -> None:
-        """Confirm elevated permission presets (full-access / auto) before enabling (dsh parity)."""
-        if preset not in ("full-access", "auto") or preset == self.permission_preset:
+        """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity)."""
+        if preset not in ("danger-full-access", "full-access", "auto") or (
+            preset == self.permission_preset
+        ):
             self._set_permission(preset)
             return
-        title = (
-            "Enable Full Access?"
-            if preset == "full-access"
-            else "Enable Auto Approval?"
-        )
-        desc = (
-            "Full Access allows shell commands and file mutations without interactive approval prompts."
-            if preset == "full-access"
-            else "Auto approves standard workspace actions automatically without per-tool confirmation."
-        )
+        elevated = ELEVATED_PERMISSION_TITLES.get(preset, (preset.title(), ""))
+        title = elevated[0]
+        desc = elevated[1]
         with (
             ui.dialog() as dialog,
             ui.card().classes(
