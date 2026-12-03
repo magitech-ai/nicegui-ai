@@ -205,6 +205,9 @@ class MthApp(ui.element):
         on_new_session: Callable[[str], Any] | None = None,
         on_fork_session: Callable[[str], Any] | None = None,
         on_delete_session: Callable[[str], Any] | None = None,
+        on_pin_session: Callable[[str], Any] | None = None,
+        on_rename_session: Callable[[str, str], Any] | None = None,
+        on_archive_session: Callable[[str], Any] | None = None,
         on_kill_job: Callable[[str], Any] | None = None,
         on_refresh_jobs: Callable[[], Any] | None = None,
         on_model_change: Callable[[str, str], Any] | None = None,
@@ -219,6 +222,9 @@ class MthApp(ui.element):
         on_question_answer: Callable[[dict[str, Any]], Any] | None = None,
         on_refresh_changes: Callable[[], Any] | None = None,
         on_terminal_interrupt: Callable[[], Any] | None = None,
+        on_list_dir: Callable[[str], Any] | None = None,
+        on_read_file: Callable[[str], Any] | None = None,
+        on_export_session: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__("div")
         self.state = state or MthAppState()
@@ -271,6 +277,9 @@ class MthApp(ui.element):
         self.on_question_answer = on_question_answer
         self.on_refresh_changes = on_refresh_changes
         self.on_terminal_interrupt = on_terminal_interrupt
+        self.on_list_dir = on_list_dir
+        self.on_read_file = on_read_file
+        self.on_export_session = on_export_session
         self.on_send_prompt = on_send_prompt
         self.on_send_with_attachments = on_send_with_attachments
         self.on_abort_turn = on_abort_turn
@@ -282,6 +291,9 @@ class MthApp(ui.element):
         self.on_new_session = on_new_session
         self.on_fork_session = on_fork_session
         self.on_delete_session = on_delete_session
+        self.on_pin_session = on_pin_session
+        self.on_rename_session = on_rename_session
+        self.on_archive_session = on_archive_session
         self.on_kill_job = on_kill_job
         self.on_refresh_jobs = on_refresh_jobs
         self.on_model_change = on_model_change
@@ -550,6 +562,7 @@ class MthApp(ui.element):
                         self.composer = MthComposer(
                             on_send=self._handle_send,
                             on_send_with_attachments=self._handle_send_with_attachments,
+                            on_export=self._handle_export,
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,
                             on_permission_change=self._handle_permission_change,
@@ -587,6 +600,8 @@ class MthApp(ui.element):
                 on_refresh_changes=self.on_refresh_changes,
                 on_terminal_interrupt=self.on_terminal_interrupt,
                 capabilities=self.state.capabilities,
+                on_list_dir=self.on_list_dir,
+                on_read_file=self.on_read_file,
             )
             self.inspector_drawer.set_visibility(self.state.inspector_open)
 
@@ -1369,11 +1384,15 @@ class MthApp(ui.element):
 
     def _handle_pin_session(self, session_id: str) -> None:
         self.state.pin_session(session_id)
+        if self.on_pin_session:
+            self.on_pin_session(session_id)
 
     def _handle_rename_session(self, session_id: str, new_title: str) -> None:
         self.state.rename_session(session_id, new_title)
         if self.state.active_session_id == session_id:
             self.title_label.set_text(new_title)
+        if self.on_rename_session:
+            self.on_rename_session(session_id, new_title)
 
     def _handle_fork_session(self, session_id: str) -> None:
         forked = self.state.fork_session(session_id)
@@ -1392,6 +1411,8 @@ class MthApp(ui.element):
 
     def _handle_archive_session(self, session_id: str) -> None:
         self.state.archive_session(session_id)
+        if self.on_archive_session:
+            self.on_archive_session(session_id)
 
     def _handle_delete_session(self, session_id: str) -> None:
         self.state.delete_session(session_id)
@@ -1419,6 +1440,11 @@ class MthApp(ui.element):
         self._sync_header_chrome()
         if self.on_send_prompt:
             self.on_send_prompt(text)
+
+    def _handle_export(self) -> None:
+        """Export the active session trace through the host callback."""
+        if self.on_export_session is not None:
+            self.on_export_session()
 
     def _handle_send_with_attachments(
         self, text: str, attachments: list[MthAttachment]

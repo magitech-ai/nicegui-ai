@@ -31,6 +31,7 @@ class MthDiffPreview(ui.column):
         self.capabilities = capabilities or MthCapabilities()
         self.wrap_lines: bool = False
         self.render_markdown: bool = False
+        self.plain_source: bool = False
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
 
@@ -156,6 +157,14 @@ class MthDiffPreview(ui.column):
                         ui.label(f"-{self.diff_item.removed_lines}").classes(
                             "mth-font-mono text-[10px] mth-ink-danger px-1"
                         )
+                    has_source = bool(self.diff_item.new_content) and not is_md
+                    if has_source:
+                        ui.button(
+                            "Diff" if self.plain_source else "Source",
+                            on_click=self._toggle_plain_source,
+                        ).props("dense flat no-caps size=xs").classes(
+                            "text-[11px] mth-ink-accent px-1.5 rounded-lg"
+                        )
                     if is_md:
                         ui.button(
                             "Preview" if not self.render_markdown else "Source",
@@ -177,6 +186,13 @@ class MthDiffPreview(ui.column):
                     self.diff_item.new_content or self.diff_item.diff_text,
                     extras=["fenced-code-blocks", "tables"],
                 ).classes("mth-markdown w-full text-sm mth-recessed p-3 rounded-xl")
+                return
+
+            if has_source and self.plain_source:
+                ui.code(
+                    self.diff_item.new_content or "",
+                    language="",
+                ).classes("w-full mth-font-mono text-xs mth-recessed p-3 rounded-xl")
                 return
 
             lines = self.diff_item.diff_text.splitlines()
@@ -215,6 +231,10 @@ class MthDiffPreview(ui.column):
         self.wrap_lines = not self.wrap_lines
         self._build_ui()
 
+    def _toggle_plain_source(self) -> None:
+        self.plain_source = not self.plain_source
+        self._build_ui()
+
     def _toggle_markdown(self) -> None:
         self.render_markdown = not self.render_markdown
         self._build_ui()
@@ -240,6 +260,7 @@ class MthDiffPreview(ui.column):
         """Update displayed diff item and refresh view."""
         self.diff_item = diff_item
         self.render_markdown = False
+        self.plain_source = False
         self._build_ui()
 
 
@@ -250,15 +271,42 @@ class MthFileTree(ui.column):
         self,
         workspace_root: str = ".",
         on_file_select: Callable[[str], Any] | None = None,
+        *,
+        on_list_dir: Callable[[str], Any] | None = None,
+        on_read_file: Callable[[str], Any] | None = None,
     ) -> None:
         super().__init__()
         self.workspace_root = workspace_root
         self.current_dir = Path(workspace_root)
         self.on_file_select = on_file_select
+        self.on_list_dir = on_list_dir
+        self.on_read_file = on_read_file
+        self.entries: dict[str, list[dict[str, Any]]] = {}
+        self.loading_error: str | None = None
         self.show_dotfiles: bool = False
         self.search_query: str = ""
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
+
+    @property
+    def host_backed(self) -> bool:
+        """Whether directory listings come from the host contract."""
+        return self.on_list_dir is not None
+
+    def set_entries(self, path: str, entries: list[dict[str, Any]]) -> None:
+        """Cache a host directory listing and repaint the tree."""
+        self.entries[str(path)] = [
+            dict(row) for row in entries if isinstance(row, dict)
+        ]
+        self.loading_error = None
+        if self.host_backed:
+            self._render_tree()
+
+    def set_loading_error(self, message: str) -> None:
+        """Surface a failed host listing instead of pretending it is empty."""
+        self.loading_error = message
+        if self.host_backed:
+            self._render_tree()
 
     def _build_ui(self) -> None:
         self.clear()
@@ -331,6 +379,20 @@ class MthFileTree(ui.column):
         self.tree_container.clear()
         with self.tree_container:
             root_path = self.current_dir
+            if self.host_backed:
+                if self.loading_error:
+                    ui.label(self.loading_error).classes(
+                        "text-xs mth-ink-danger mth-font-mono"
+                    )
+                    return
+                key = str(root_path)
+                if key not in self.entries:
+                    ui.label("Loading workspace…").classes("text-xs mth-ink-muted")
+                    if self.on_list_dir is not None and nicegui.context.slot_stack:
+                        self.on_list_dir(key)
+                    return
+                self._render_directory(root_path, depth=0)
+                return
             if not root_path.exists():
                 ui.label(f"Path does not exist: {self.workspace_root}").classes(
                     "text-xs mth-ink-danger mth-font-mono"
@@ -341,15 +403,30 @@ class MthFileTree(ui.column):
     def _render_directory(self, dir_path: Path, depth: int) -> None:
         if depth > 4:
             return
-        try:
+        key = str(dir_path)
+        if self.host_backed:
+            rows = self.entries.get(key, [])
             entries = sorted(
-                dir_path.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())
+                (
+                    (str(row.get("name", "")), str(row.get("type", "file")))
+                    for row in rows
+                ),
+                key=lambda row: (row[1] != "directory", row[0].lower()),
             )
-        except PermissionError:
-            return
+        else:
+            try:
+                entries = [
+                    (entry.name, "directory" if entry.is_dir() else "file")
+                    for entry in sorted(
+                        dir_path.iterdir(),
+                        key=lambda p: (not p.is_dir(), p.name.lower()),
+                    )
+                ]
+            except PermissionError:
+                return
 
-        for entry in entries:
-            if entry.name in {
+        for name, entry_type in entries:
+            if name in {
                 "__pycache__",
                 "node_modules",
                 "dist",
@@ -358,34 +435,52 @@ class MthFileTree(ui.column):
                 ".git",
             }:
                 continue
-            if not self.show_dotfiles and entry.name.startswith("."):
+            if not self.show_dotfiles and name.startswith("."):
                 continue
 
             indent = f"ml-{depth * 3}" if depth > 0 else ""
-            if entry.is_dir():
-                if self.search_query and self.search_query not in entry.name.lower():
-                    self._render_directory(entry, depth + 1)
+            path = str(dir_path / name)
+            if entry_type == "directory":
+                if self.search_query and self.search_query not in name.lower():
+                    self._render_directory(dir_path / name, depth + 1)
                     continue
-                with ui.expansion(entry.name, icon="folder").classes(
-                    f"w-full text-xs mth-ink-primary {indent} py-0"
+                with (
+                    ui.expansion(name, icon="folder")
+                    .classes(f"w-full text-xs mth-ink-primary {indent} py-0")
+                    .on(
+                        "value-change",
+                        lambda e, p=path: (
+                            self.on_list_dir(p)
+                            if e.value
+                            and self.on_list_dir is not None
+                            and p not in self.entries
+                            else None
+                        ),
+                    )
                 ):
-                    self._render_directory(entry, depth + 1)
+                    if self.host_backed and path not in self.entries:
+                        ui.label("Loading…").classes("text-xs mth-ink-muted")
+                    else:
+                        self._render_directory(dir_path / name, depth + 1)
             else:
-                if self.search_query and self.search_query not in entry.name.lower():
+                if self.search_query and self.search_query not in name.lower():
                     continue
                 with (
                     ui.row()
                     .classes(
                         f"w-full items-center gap-2 py-1 px-2 rounded-lg mth-row-hover cursor-pointer text-xs {indent}"
                     )
-                    .on("click", lambda _, path=str(entry): self._handle_click(path))
+                    .on("click", lambda _, p=path: self._handle_click(p))
                 ):
                     ui.icon("description", size="14px").classes("mth-ink-muted")
-                    ui.label(entry.name).classes(
+                    ui.label(name).classes(
                         "mth-font-mono mth-ink-primary truncate flex-grow"
                     )
 
     def _handle_click(self, file_path: str) -> None:
+        if self.host_backed and self.on_read_file is not None:
+            self.on_read_file(file_path)
+            return
         if self.on_file_select:
             self.on_file_select(file_path)
 
@@ -896,6 +991,8 @@ class MthInspectorDrawer(ui.element):
         on_refresh_changes: Callable[[], Any] | None = None,
         on_terminal_interrupt: Callable[[], Any] | None = None,
         capabilities: MthCapabilities | None = None,
+        on_list_dir: Callable[[str], Any] | None = None,
+        on_read_file: Callable[[str], Any] | None = None,
     ) -> None:
         super().__init__("aside")
         self.workspace_root = workspace_root
@@ -908,6 +1005,8 @@ class MthInspectorDrawer(ui.element):
         self.on_refresh_jobs = on_refresh_jobs
         self.on_refresh_changes = on_refresh_changes
         self.on_terminal_interrupt = on_terminal_interrupt
+        self.on_list_dir = on_list_dir
+        self.on_read_file = on_read_file
         self.active_tab = "diff"
         self.is_fullscreen = False
 
@@ -1005,6 +1104,8 @@ class MthInspectorDrawer(ui.element):
                 self.file_tree = MthFileTree(
                     workspace_root=self.workspace_root,
                     on_file_select=self._handle_file_select,
+                    on_list_dir=self.on_list_dir,
+                    on_read_file=self.on_read_file,
                 )
                 self.changes_panel = MthChangesPanel(
                     on_select_change=self.show_diff,
@@ -1104,6 +1205,17 @@ class MthInspectorDrawer(ui.element):
         self.diff_btn.set_text(Path(diff_item.file_path).name or "Diff")
         self.diff_view.update_diff(diff_item)
         self.set_tab("diff")
+
+    def show_file_text(self, file_path: str, text: str, *, eof: bool = True) -> None:
+        """Show host-provided text in the preview pane (no local filesystem I/O)."""
+        self.show_diff(
+            MthDiffItem(
+                file_path=file_path,
+                new_content=text,
+                diff_text=text,
+            )
+        )
+        self.active_diff_eof = eof
 
     def show_file(self, file_path: str) -> None:
         """Read a file and show it in the preview pane."""
