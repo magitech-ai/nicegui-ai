@@ -26,6 +26,7 @@ from nicegui_ai.model_selector import (
     ReasoningEffortSelector,
 )
 from nicegui_ai.mth import MthApp
+from nicegui_ai.mth.icons import install_coolicons
 from nicegui_ai.queued_messages import QueuedMessagesTray
 from nicegui_ai.reasoning import ReasoningCard
 from nicegui_ai.schema import (
@@ -49,6 +50,9 @@ from nicegui_ai.tool_call import ToolCallCard
 from nicegui_ai.voice_pill import VoicePill
 
 __version__ = "0.2.0"
+
+# Importing the package installs its icon set for every NiceGUI app in the process.
+install_coolicons()
 
 
 __all__ = [
