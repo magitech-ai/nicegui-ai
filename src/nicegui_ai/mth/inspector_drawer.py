@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import difflib
 from collections.abc import Callable
+from html import escape
 from pathlib import Path
 from typing import Any
 
+import nicegui
 from nicegui import core, ui
 
+from .browser_navigation import BrowserNavigation
+from .browser_url import BrowserAddressError, parse_browser_address
 from .state import MthCapabilities, MthDiffItem, MthJobItem
 
 
@@ -672,60 +676,185 @@ class MthChangesPanel(ui.column):
 
 
 class MthBrowserPanel(ui.column):
-    """Sandboxed HTTP(S)/localhost preview pane (DSH ui-sidebar-browser parity)."""
+    """Sandboxed HTTP(S)/localhost preview pane (DSH ui-sidebar-browser parity).
 
-    def __init__(self, initial_url: str = "") -> None:
+    Navigation is intentionally client-side, as in the pinned reference: no
+    remote method is registered for the browser. The host supplies only the
+    capability flag that decides whether the tab exists; URL validation,
+    history and iframe policy live here, next to the widget they protect.
+    """
+
+    # Mirrors dsh's fixed Web iframe policy: no top-level navigation,
+    # downloads, modals or pointer lock; popups escape the sandbox but carry
+    # no opener access to the application (no-referrer).
+    SANDBOX = "allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+
+    def __init__(
+        self,
+        initial_url: str = "",
+        *,
+        app_origin: str = "",
+        on_navigate: Callable[[str], Any] | None = None,
+    ) -> None:
         super().__init__()
-        self.current_url = initial_url
+        self.app_origin = app_origin
+        self.on_navigate = on_navigate
+        self.navigation = BrowserNavigation()
+        self.current_url: str | None = None
+        self.error_message: str | None = None
+        self.sandboxed = True
+        self.revision = 0
         self.classes("w-full flex-grow p-3 flex flex-col gap-2 overflow-hidden")
-        self._build_ui()
+        if initial_url:
+            self.navigate(initial_url)
+        else:
+            self._build_ui()
 
     def _build_ui(self) -> None:
         self.clear()
         with self:
             with ui.row().classes(
-                "w-full items-center gap-1.5 pb-1.5 border-b mth-border-seam flex-nowrap"
+                "w-full items-center gap-1 pb-1.5 border-b mth-border-seam flex-nowrap"
             ):
+                self.back_btn = (
+                    ui.button(icon="arrow_back", on_click=self.back)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-secondary")
+                    .tooltip("Back")
+                )
+                self.forward_btn = (
+                    ui.button(icon="arrow_forward", on_click=self.forward)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-secondary")
+                    .tooltip("Forward")
+                )
+                self.reload_btn = (
+                    ui.button(icon="refresh", on_click=self.reload)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-secondary")
+                    .tooltip("Reload")
+                )
                 self.url_input = (
                     ui.input(
-                        value=self.current_url,
-                        placeholder="http://127.0.0.1:3000 or https://...",
+                        value=self.current_url or "",
+                        placeholder="https://example.com or 127.0.0.1:3000",
                     )
                     .props("dense outlined")
                     .classes("flex-grow text-xs mth-font-mono")
                     .on("keydown.enter", self._navigate_from_input)
                 )
-                ui.button(
-                    icon="arrow_forward", on_click=self._navigate_from_input
-                ).props("dense flat round size=xs").classes("mth-ink-accent").tooltip(
-                    "Open URL"
-                )
-                ui.button(icon="refresh", on_click=self._reload).props(
+                ui.button(icon="input", on_click=self._navigate_from_input).props(
                     "dense flat round size=xs"
-                ).classes("mth-ink-secondary").tooltip("Reload preview")
+                ).classes("mth-ink-accent").tooltip("Open URL")
+                ui.button(icon="open_in_new", on_click=self._open_external).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-secondary").tooltip("Open in system browser")
+                self.sandbox_btn = (
+                    ui.button(icon="shield", on_click=self._toggle_sandbox)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-secondary")
+                    .tooltip("Toggle sandbox")
+                )
+
+            if self.sandboxed:
+                ui.label(
+                    "Sandbox on: scripts may run, but the page cannot navigate "
+                    "this app or open downloads."
+                ).classes("text-[11px] mth-ink-warn")
+            if self.error_message:
+                ui.label(self.error_message).classes("text-[11px] mth-ink-danger")
+            if self._unknown:
+                ui.label(
+                    "URL changed: press Reload to return to the last known page"
+                ).classes("text-[11px] mth-ink-warn")
 
             self.frame_container = ui.column().classes(
                 "w-full flex-grow mth-recessed rounded-xl overflow-hidden"
             )
+            recent = self.navigation.recent_urls()
+            if recent:
+                with ui.row().classes("w-full items-center gap-1.5 flex-wrap"):
+                    ui.label("Previously opened").classes("text-[10px] mth-ink-muted")
+                    for url in recent[:4]:
+                        ui.button(
+                            url, on_click=lambda _, u=url: self.navigate(u)
+                        ).props("dense flat no-caps size=xs").classes(
+                            "text-[10px] mth-ink-accent"
+                        )
             self._render_frame()
+            self._sync_controls()
+
+    @property
+    def _unknown(self) -> bool:
+        return self.current_url is None and self.revision > 0
+
+    def _sync_controls(self) -> None:
+        self.back_btn.set_visibility(bool(self.navigation.can_go_back))
+        self.forward_btn.set_visibility(bool(self.navigation.can_go_forward))
+        self.reload_btn.set_visibility(self.revision > 0)
+        self.sandbox_btn.props(f"icon={'shield' if self.sandboxed else 'shield_off'}")
+
+    @staticmethod
+    def _reason_text(reason: str) -> str:
+        messages = {
+            "empty": "Enter a URL to open.",
+            "invalid": "That URL is invalid or too long.",
+            "protocol": "Only http and https URLs can be previewed.",
+            "credentials": "URLs with embedded credentials are not allowed.",
+            "application-origin": "This application's own origin cannot be previewed.",
+        }
+        return messages.get(reason, "That URL cannot be previewed.")
 
     def _navigate_from_input(self) -> None:
-        raw = str(self.url_input.value or "").strip()
-        if raw and not raw.startswith(("http://", "https://")):
-            raw = f"http://{raw}"
-        self.navigate(raw)
+        self.navigate(str(self.url_input.value or ""))
 
-    def _reload(self) -> None:
-        self._render_frame()
+    def _open_external(self) -> None:
+        if self.current_url is not None and self.sandboxed:
+            ui.run_javascript(
+                f'window.open({self.current_url!r}, "_blank", "noopener,noreferrer")'
+            )
+
+    def _toggle_sandbox(self) -> None:
+        self.sandboxed = not self.sandboxed
+        if self.current_url is not None:
+            self.revision = self.navigation.reload()
+        self._build_ui()
 
     def navigate(self, url: str) -> None:
-        """Load an http(s) URL inside the sandboxed preview frame."""
-        cleaned = url.strip()
-        if cleaned and not cleaned.startswith(("http://", "https://")):
+        """Validate and load *url* inside the sandboxed preview frame."""
+        try:
+            clean = parse_browser_address(url, app_origin=self.app_origin)
+        except BrowserAddressError as exc:
+            self.error_message = self._reason_text(exc.reason)
+            self._build_ui()
             return
-        self.current_url = cleaned
-        self.url_input.set_value(cleaned)
-        self._render_frame()
+        self.error_message = None
+        self.current_url = clean
+        self.revision = self.navigation.navigate(clean)
+        self._build_ui()
+        if self.on_navigate is not None:
+            self.on_navigate(clean)
+
+    def back(self) -> None:
+        url = self.navigation.back()
+        if url is not None:
+            self.current_url = url
+            self.revision += 1
+            self._build_ui()
+
+    def forward(self) -> None:
+        url = self.navigation.forward()
+        if url is not None:
+            self.current_url = url
+            self.revision += 1
+            self._build_ui()
+
+    def reload(self) -> None:
+        """Return to the last known URL after an unknown load."""
+        self.revision = self.navigation.reload()
+        if self.current_url is None and self.navigation.url is not None:
+            self.current_url = self.navigation.url
+        self._build_ui()
 
     def _render_frame(self) -> None:
         self.frame_container.clear()
@@ -739,9 +868,15 @@ class MthBrowserPanel(ui.column):
                         "text-xs"
                     )
                 return
+            sandbox = self.SANDBOX if self.sandboxed else ""
+            # The URL is validated, then HTML-escaped before interpolation: the
+            # iframe element is never built from untrusted raw markup.
+            src = escape(self.current_url, quote=True)
+            attrs = escape(sandbox, quote=True)
             ui.html(
-                f'<iframe src="{self.current_url}" sandbox="allow-scripts allow-forms allow-same-origin"'
-                ' style="width:100%;height:100%;min-height:360px;border:0;background:#fff;"></iframe>',
+                f'<iframe src="{src}" sandbox="{attrs}" '
+                'referrerpolicy="no-referrer" '
+                'style="width:100%;height:100%;min-height:360px;border:0;background:#fff;"></iframe>',
                 sanitize=False,
             ).classes("w-full h-full flex-grow")
 
@@ -892,6 +1027,18 @@ class MthInspectorDrawer(ui.element):
         self.active_tab = tab
         self._update_tab_visibility()
 
+    def set_capabilities(self, capabilities: MthCapabilities) -> None:
+        """Apply live host capability flags and hide unavailable panels."""
+        self.capabilities = capabilities
+        if not capabilities.browser and self.active_tab == "browser":
+            self.active_tab = "diff"
+        self.diff_view.capabilities = capabilities
+        # Rebuilding the Start guide creates UI elements, so only do it when
+        # this call is already inside a client slot (e.g. a page render).
+        if nicegui.context.slot_stack:
+            self.diff_view._build_ui()
+        self._update_tab_visibility()
+
     def set_workspace_root(self, workspace_root: str) -> None:
         """Update workspace root across the inspector's file tree."""
         self.workspace_root = workspace_root
@@ -916,9 +1063,15 @@ class MthInspectorDrawer(ui.element):
         self.diff_view.set_visibility(self.active_tab == "diff")
         self.file_tree.set_visibility(self.active_tab == "files")
         self.changes_panel.set_visibility(self.active_tab == "changes")
-        self.terminal.set_visibility(self.active_tab == "terminal")
-        self.browser_panel.set_visibility(self.active_tab == "browser")
-        self.jobs_panel.set_visibility(self.active_tab == "jobs")
+        self.terminal.set_visibility(
+            self.capabilities.terminal and self.active_tab == "terminal"
+        )
+        self.browser_panel.set_visibility(
+            self.capabilities.browser and self.active_tab == "browser"
+        )
+        self.jobs_panel.set_visibility(
+            self.capabilities.jobs and self.active_tab == "jobs"
+        )
 
         active_cls = "text-[11px] px-1.5 py-1 whitespace-nowrap mth-tab-active"
         inactive_cls = "text-[11px] px-1.5 py-1 whitespace-nowrap mth-tab-idle"
@@ -935,8 +1088,11 @@ class MthInspectorDrawer(ui.element):
         self.term_btn.classes(
             replace=active_cls if self.active_tab == "terminal" else inactive_cls
         )
+        self.browser_btn.set_visibility(self.capabilities.browser)
         self.browser_btn.classes(
-            replace=active_cls if self.active_tab == "browser" else inactive_cls
+            replace=active_cls
+            if self.active_tab == "browser" and self.capabilities.browser
+            else inactive_cls
         )
         self.jobs_btn.classes(
             replace=active_cls if self.active_tab == "jobs" else inactive_cls

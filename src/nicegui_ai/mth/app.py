@@ -14,6 +14,7 @@ from .session_drawer import MthSessionDrawer
 from .state import (
     MthAppState,
     MthAttachment,
+    MthCapabilities,
     MthDeliverableItem,
     MthDiffItem,
     MthJobItem,
@@ -585,6 +586,7 @@ class MthApp(ui.element):
                 on_refresh_jobs=self.on_refresh_jobs,
                 on_refresh_changes=self.on_refresh_changes,
                 on_terminal_interrupt=self.on_terminal_interrupt,
+                capabilities=self.state.capabilities,
             )
             self.inspector_drawer.set_visibility(self.state.inspector_open)
 
@@ -653,6 +655,15 @@ class MthApp(ui.element):
             else "px-2 py-1 text-xs mth-tab-active"
         )
         self._sync_header_chrome()
+
+    def apply_capabilities(self, capabilities: MthCapabilities) -> None:
+        """Apply live host capability flags to the inspector chrome."""
+        self.state.capabilities = capabilities
+        self.inspector_drawer.set_capabilities(capabilities)
+
+    def set_browser_app_origin(self, origin: str) -> None:
+        """Give the browser preview the app origin it must refuse."""
+        self.inspector_drawer.browser_panel.app_origin = str(origin or "")
 
     def apply_settings(
         self,
