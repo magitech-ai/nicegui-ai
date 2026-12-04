@@ -32,12 +32,16 @@ class MthDiffPreview(ui.column):
         self.wrap_lines: bool = False
         self.render_markdown: bool = False
         self.plain_source: bool = False
+        self.binary_preview: tuple[str, str, str] | None = None
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
 
     def _build_ui(self) -> None:
         self.clear()
         with self:
+            if self.binary_preview is not None:
+                self._render_binary_preview()
+                return
             if not self.diff_item:
                 with ui.column().classes(
                     "w-full h-full items-center justify-center gap-3 my-auto px-2"
@@ -227,6 +231,45 @@ class MthDiffPreview(ui.column):
                         )
                         ui.label(line).classes(f"flex-grow {wrap_cls}")
 
+    def _render_binary_preview(self) -> None:
+        """Render a bounded host-provided image/PDF preview or an honest fallback."""
+        assert self.binary_preview is not None
+        name, mime, data_url = self.binary_preview
+        with ui.column().classes("w-full gap-2"):
+            with ui.row().classes(
+                "w-full items-center gap-2 mth-recessed p-2 rounded-xl"
+            ):
+                ui.icon("description", size="16px").classes("mth-ink-accent")
+                ui.label(name).classes("mth-font-mono text-xs mth-ink-primary truncate")
+                ui.label(mime).classes(
+                    "mth-font-mono text-[10px] mth-ink-muted ml-auto"
+                )
+            safe_url = escape(data_url, quote=True)
+            if mime.startswith("image/"):
+                ui.html(
+                    f'<img src="{safe_url}" alt="{escape(name, quote=True)}" '
+                    'style="max-width:100%;max-height:60vh;object-fit:contain;" />'
+                ).classes("w-full")
+            elif mime == "application/pdf":
+                ui.html(
+                    f'<iframe src="{safe_url}" title="{escape(name, quote=True)}" '
+                    'style="width:100%;height:70vh;border:0;" '
+                    'sandbox="allow-scripts allow-same-origin"></iframe>'
+                ).classes("w-full")
+            else:
+                ui.label("Preview not available for this format").classes(
+                    "text-sm font-semibold mth-ink-primary"
+                )
+                ui.label(
+                    "Use the host Open action to view it in a desktop application."
+                ).classes("text-xs mth-ink-secondary")
+
+    def set_binary_preview(self, name: str, mime: str, data_url: str) -> None:
+        """Show a host-provided binary preview and clear the previous text diff."""
+        self.binary_preview = (name, mime, data_url)
+        self.diff_item = None
+        self._build_ui()
+
     def _toggle_wrap(self) -> None:
         self.wrap_lines = not self.wrap_lines
         self._build_ui()
@@ -259,6 +302,7 @@ class MthDiffPreview(ui.column):
     def update_diff(self, diff_item: MthDiffItem) -> None:
         """Update displayed diff item and refresh view."""
         self.diff_item = diff_item
+        self.binary_preview = None
         self.render_markdown = False
         self.plain_source = False
         self._build_ui()
@@ -1204,6 +1248,12 @@ class MthInspectorDrawer(ui.element):
         self.active_diff = diff_item
         self.diff_btn.set_text(Path(diff_item.file_path).name or "Diff")
         self.diff_view.update_diff(diff_item)
+        self.set_tab("diff")
+
+    def show_binary_preview(self, file_path: str, mime: str, data_url: str) -> None:
+        """Show a bounded host-provided binary preview in the diff tab."""
+        self.diff_view.set_binary_preview(file_path, mime, data_url)
+        self.diff_btn.set_text(Path(file_path).name or "Preview")
         self.set_tab("diff")
 
     def show_file_text(self, file_path: str, text: str, *, eof: bool = True) -> None:
