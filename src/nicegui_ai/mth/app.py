@@ -201,6 +201,7 @@ class MthApp(ui.element):
         on_open_settings: Callable[[], Any] | None = None,
         on_open_shortcuts: Callable[[], Any] | None = None,
         on_navigate: Callable[[str], Any] | None = None,
+        on_open_deliverable_host: Callable[[MthDeliverableItem], Any] | None = None,
         on_select_session: Callable[[str], Any] | None = None,
         on_new_session: Callable[[str], Any] | None = None,
         on_fork_session: Callable[[str], Any] | None = None,
@@ -212,6 +213,7 @@ class MthApp(ui.element):
         on_refresh_jobs: Callable[[], Any] | None = None,
         on_model_change: Callable[[str, str], Any] | None = None,
         on_permission_change: Callable[[str], Any] | None = None,
+        on_preset_change: Callable[[str], Any] | None = None,
         on_plan_toggle: Callable[[bool], Any] | None = None,
         on_feedback: Callable[[str, str], Any] | None = None,
         on_workspace_change: Callable[[str], Any] | None = None,
@@ -287,6 +289,7 @@ class MthApp(ui.element):
         self.on_open_settings = on_open_settings or self._open_settings_dialog
         self.on_open_shortcuts = on_open_shortcuts or self._open_shortcuts_dialog
         self.on_navigate = on_navigate or self._handle_navigate
+        self.on_open_deliverable_host = on_open_deliverable_host
         self.on_select_session = on_select_session
         self.on_new_session = on_new_session
         self.on_fork_session = on_fork_session
@@ -298,6 +301,7 @@ class MthApp(ui.element):
         self.on_refresh_jobs = on_refresh_jobs
         self.on_model_change = on_model_change
         self.on_permission_change = on_permission_change
+        self.on_preset_change = on_preset_change
         self.on_plan_toggle = on_plan_toggle
         self.on_feedback = on_feedback
         self.shell_view = "conversation"
@@ -566,6 +570,9 @@ class MthApp(ui.element):
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,
                             on_permission_change=self._handle_permission_change,
+                            on_preset_change=self._handle_preset_change,
+                            agent_preset=self.state.agent_preset,
+                            agent_presets=[],
                             on_plan_toggle=self._handle_plan_toggle,
                             on_goal_change=self.on_goal_change,
                             metrics=self.state.metrics,
@@ -1099,6 +1106,9 @@ class MthApp(ui.element):
         self.inspector_drawer.set_visibility(True)
 
     def _handle_open_deliverable(self, item: MthDeliverableItem) -> None:
+        if self.on_open_deliverable_host is not None:
+            self.on_open_deliverable_host(item)
+            return
         self.show_diff(
             MthDiffItem(
                 file_path=item.file_path,
@@ -1113,6 +1123,19 @@ class MthApp(ui.element):
         self.state.set_reasoning_effort(effort)
         if self.on_model_change:
             self.on_model_change(model, effort)
+
+    def set_agent_presets(
+        self, presets: list[dict[str, Any]], *, current: str | None = None
+    ) -> None:
+        """Apply the host preset roster to the composer."""
+        if current is not None:
+            self.state.agent_preset = current
+        self.composer.set_agent_presets(presets, current=self.state.agent_preset)
+
+    def _handle_preset_change(self, preset: str) -> None:
+        self.state.agent_preset = preset
+        if self.on_preset_change is not None:
+            self.on_preset_change(preset)
 
     def _handle_permission_change(self, preset: str) -> None:
         self.state.set_permission_preset(preset)

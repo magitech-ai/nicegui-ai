@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+import nicegui
 from nicegui import ui
 
 from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
@@ -227,6 +228,7 @@ class MthComposer(ui.column):
         on_abort: Callable[[], Any] | None = None,
         on_model_change: Callable[[str, str], Any] | None = None,
         on_permission_change: Callable[[str], Any] | None = None,
+        on_preset_change: Callable[[str], Any] | None = None,
         on_plan_toggle: Callable[[bool], Any] | None = None,
         on_teamwork_toggle: Callable[[bool], Any] | None = None,
         on_attachment_add: Callable[[MthAttachment], Any] | None = None,
@@ -242,6 +244,8 @@ class MthComposer(ui.column):
         current_model: str = "default-chat",
         available_models: list[MthModelOption] | None = None,
         permission_preset: str = "workspace-write",
+        agent_preset: str = "",
+        agent_presets: list[dict[str, Any]] | None = None,
         context_occupancy: MthContextOccupancy | None = None,
     ) -> None:
         super().__init__()
@@ -249,6 +253,9 @@ class MthComposer(ui.column):
         self.on_abort = on_abort
         self.on_model_change = on_model_change
         self.on_permission_change = on_permission_change
+        self.on_preset_change = on_preset_change
+        self.agent_preset = agent_preset
+        self.agent_presets: list[dict[str, Any]] = list(agent_presets or [])
         self.on_plan_toggle = on_plan_toggle
         self.on_teamwork_toggle = on_teamwork_toggle
         self.on_attachment_add = on_attachment_add
@@ -415,6 +422,7 @@ class MthComposer(ui.column):
                                 )
 
                         self._build_permission_dropdown()
+                        self._build_preset_dropdown()
 
                         # Active Plan chip: hidden when inactive, shown cleanly as removable pill when ON
                         self.plan_btn = (
@@ -466,6 +474,61 @@ class MthComposer(ui.column):
             # 2. Subtle Dock Strip (Telemetry pills hidden on zero turns)
             with ui.row().classes("w-full items-center justify-start px-1 flex-nowrap"):
                 self.stats_pills = MthStatsPills(metrics=metrics)
+
+    def set_agent_presets(
+        self, presets: list[dict[str, Any]], *, current: str | None = None
+    ) -> None:
+        """Render the host preset roster and current selection."""
+        if presets:
+            self.agent_presets = list(presets)
+        if current is not None:
+            self.agent_preset = current
+        self._render_preset_menu()
+
+    def _preset_label(self, value: str) -> str:
+        for row in self.agent_presets:
+            if str(row.get("id", "")) == value:
+                return str(row.get("name") or value)
+        return value or "Preset"
+
+    def _build_preset_dropdown(self) -> None:
+        self.preset_btn = (
+            ui.button(self._preset_label(self.agent_preset), icon="tune")
+            .props("dense flat no-caps size=xs")
+            .classes(
+                "px-2.5 py-1 rounded-xl text-xs font-medium mth-ink-secondary mth-row-hover border mth-border-seam whitespace-nowrap shrink-0"
+            )
+            .tooltip("Agent preset")
+        )
+        self._render_preset_menu()
+
+    def _render_preset_menu(self) -> None:
+        if not nicegui.context.slot_stack:
+            return  # UI elements can only be built inside a client slot
+        self.preset_btn.set_text(self._preset_label(self.agent_preset))
+        self.preset_btn.clear()
+        with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
+            for row in self.agent_presets:
+                preset_id = str(row.get("id", ""))
+                if not preset_id:
+                    continue
+                with ui.menu_item(
+                    on_click=lambda _, value=preset_id: self._select_preset(value)
+                ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
+                    with ui.row().classes("w-full items-center justify-between gap-2"):
+                        ui.label(str(row.get("name") or preset_id)).classes(
+                            "mth-ink-primary font-medium"
+                            if self.agent_preset == preset_id
+                            else "mth-ink-secondary"
+                        )
+                        if self.agent_preset == preset_id:
+                            ui.icon("check", size="14px").classes("mth-ink-accent")
+
+    def _select_preset(self, preset_id: str) -> None:
+        self.agent_preset = preset_id
+        self._render_preset_menu()
+        if self.on_preset_change is not None:
+            self.on_preset_change(preset_id)
 
     def _build_permission_dropdown(self) -> None:
         self._permission_options: list[dict[str, Any]] = list(

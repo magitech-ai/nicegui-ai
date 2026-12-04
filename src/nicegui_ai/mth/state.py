@@ -95,6 +95,11 @@ class MthDeliverableItem:
     added_lines: int = 0
     removed_lines: int = 0
     diff_text: str = ""
+    # Coordinates of the durable deliverables/presented event; the host uses
+    # sessionId + seq + index to resolve and open the declared file.
+    session_id: str = ""
+    seq: int = 0
+    index: int = 0
 
 
 @dataclass
@@ -385,6 +390,7 @@ class MthAppState:
         self.available_models: list[MthModelOption] = list(available_models or [])
         self.reasoning_effort: str = "medium"
         self.permission_preset: str = permission_preset
+        self.agent_preset: str = ""
         self.plan_mode: bool = False
         self.attachments: list[MthAttachment] = []
         self.context_occupancy = MthContextOccupancy()
