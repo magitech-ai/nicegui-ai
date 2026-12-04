@@ -8,6 +8,8 @@ Spark mark and wordmark remain parent-brand assets.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from nicegui import ui
 
@@ -16,9 +18,21 @@ from nicegui_ai.mth import MthApp, MthAppState, MthUiPlugin
 from nicegui_ai.mth.brand import PRODUCT_NAME, spark_lockup_html
 
 
-def test_shell_navigation_routes_inline_views_and_returns_to_chat() -> None:
-    """Sidebar nav opens a plugin surface; only 'conversation' restores the chat pane."""
+def test_shell_navigation_routes_inline_views_and_returns_to_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sidebar nav opens a plugin surface; the rendered Back to Chat button returns."""
     rendered: list[str] = []
+    back_buttons: list[Any] = []
+    original_button = app_module.ui.button
+
+    def capture_button(text: object = "", *args: Any, **kwargs: Any) -> Any:
+        button = original_button(text, *args, **kwargs)
+        if str(text) == "Back to Chat":
+            back_buttons.append(button)
+        return button
+
+    monkeypatch.setattr(app_module.ui, "button", capture_button)
     with ui.column():
         app = MthApp()
         app.ui_plugins.register(
@@ -36,7 +50,17 @@ def test_shell_navigation_routes_inline_views_and_returns_to_chat() -> None:
         assert app.conversation_body.visible is False
         assert "hidden" not in app.inline_view_container.classes
 
-        app.set_shell_view("conversation")
+        # Exercise the actual on_click callback rendered at app.py:978, not the
+        # underlying set_shell_view call, so a no-op button cannot pass.
+        assert len(back_buttons) == 1
+        click_handlers = [
+            listener.handler
+            for listener in back_buttons[0]._event_listeners.values()
+            if listener.type == "click"
+        ]
+        assert len(click_handlers) == 1
+        click_handlers[0](None)
+        assert app.shell_view == "conversation"
         assert app.conversation_body.visible is True
         assert "hidden" in app.inline_view_container.classes
 
@@ -107,6 +131,9 @@ def test_session_panel_and_sidebar_toggles_update_state_and_visibility() -> None
         app.toggle_inspector()
         assert app.state.inspector_open is True
         assert app.inspector_drawer.visible is True
+        app.toggle_inspector()
+        assert app.state.inspector_open is False
+        assert app.inspector_drawer.visible is False
 
 
 def test_product_branding_is_endorsed_and_explicit() -> None:
