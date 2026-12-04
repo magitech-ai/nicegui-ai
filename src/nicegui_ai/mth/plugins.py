@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
+from .brand import PRODUCT_NAME
+
 if TYPE_CHECKING:
     from .app import MthApp
 
@@ -240,9 +242,9 @@ def _render_automations(app: MthApp, container: ui.column) -> None:
             "w-full max-w-[980px] mx-auto items-center gap-2 py-10 mth-recessed rounded-2xl"
         ):
             ui.icon("schedule", size="32px").classes("mth-ink-muted")
-            ui.label("Automation management needs a connected Magitech host").classes(
-                "text-sm font-medium mth-ink-primary"
-            )
+            ui.label(
+                f"Automation management needs a connected {PRODUCT_NAME} host"
+            ).classes("text-sm font-medium mth-ink-primary")
             ui.label(
                 "Run mth-web or connect this UI to a host to manage scheduled tasks."
             ).classes("text-xs mth-ink-muted text-center")
@@ -255,7 +257,7 @@ def _render_liveshare(app: MthApp, container: ui.column) -> None:
             "w-full max-w-[980px] mx-auto items-center gap-2 py-10 mth-recessed rounded-2xl"
         ):
             ui.icon("share", size="32px").classes("mth-ink-muted")
-            ui.label("Liveshare needs a connected Magitech host").classes(
+            ui.label(f"Liveshare needs a connected {PRODUCT_NAME} host").classes(
                 "text-sm font-medium mth-ink-primary"
             )
             ui.label(

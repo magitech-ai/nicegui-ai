@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+# Product name is independent of the parent brand: the Spark mark and the
+# MAGITECH wordmark stay parent-brand assets, while user-facing product copy
+# uses the product name. Repo, package and wire ids are deliberately unchanged.
+PRODUCT_NAME = "Magimoire"
+
 SPARK_EMBER_PATH = (
     "M64,8h8v8h-8zM32,16h8v8h-8zM56,16h16v8h-16zM48,24h32v8h-32z"
     "M32,32h8v8h-8zM48,32h40v8h-40zM96,32h8v8h-8zM24,40h32v8h-32z"
@@ -108,6 +113,7 @@ def spark_lockup_html(mark_size: int = 22, wordmark_height: int = 20) -> str:
 
 __all__ = [
     "FAVICON_SVG",
+    "PRODUCT_NAME",
     "MAGITECH_WORDMARK_PATH",
     "MAGITECH_WORDMARK_SVG",
     "SPARK_EMBER_PATH",
