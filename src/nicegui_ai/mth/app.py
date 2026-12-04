@@ -7,6 +7,7 @@ from typing import Any
 
 from nicegui import ui
 
+from .brand import PRODUCT_NAME
 from .composer import MthComposer
 from .inspector_drawer import MthInspectorDrawer
 from .plugins import BUILTIN_UI_PLUGINS, MthUiPlugin, MthUiPluginRegistry
@@ -360,7 +361,9 @@ class MthApp(ui.element):
                             )
                             active_sess = self.state.get_active_session()
                             self.title_label = ui.label(
-                                active_sess.title if active_sess else "Magitech Session"
+                                active_sess.title
+                                if active_sess
+                                else f"{PRODUCT_NAME} Session"
                             ).classes(
                                 "text-sm font-semibold mth-ink-primary truncate max-w-md"
                             )
@@ -920,7 +923,7 @@ class MthApp(ui.element):
         self.session_drawer.active_session_id = self.state.active_session_id
         self.session_drawer._render_sessions()
         active = self.state.get_active_session()
-        self.title_label.set_text(active.title if active else "Magitech Session")
+        self.title_label.set_text(active.title if active else f"{PRODUCT_NAME} Session")
         self._sync_header_chrome()
 
     def _render_jobs_popover(self) -> None:
@@ -1443,7 +1446,7 @@ class MthApp(ui.element):
         self.session_drawer.active_session_id = self.state.active_session_id
         self.session_drawer._render_sessions()
         active = self.state.get_active_session()
-        self.title_label.set_text(active.title if active else "Magitech Session")
+        self.title_label.set_text(active.title if active else f"{PRODUCT_NAME} Session")
         self.timeline.render_session(active)
         self.trajectory_view.set_entries(active.trajectory if active else [])
         self._sync_header_chrome()
@@ -1549,10 +1552,10 @@ def register_mth_routes(prefix: str = "") -> None:
 
 
 def main() -> None:
-    """Launch the standalone Magitech Harness Desktop & Web UI server."""
+    """Launch the standalone product Desktop & Web UI server."""
     register_mth_routes("/")
     ui.run(
-        title="Magitech Harness",
+        title=PRODUCT_NAME,
         port=8080,
         dark=True,
         reload=False,

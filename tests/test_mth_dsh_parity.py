@@ -407,8 +407,8 @@ def test_standalone_builtin_pages_do_not_offer_unbacked_actions(
             assert plugin is not None
             plugin.render(app, container)
 
-    assert "Automation management needs a connected Magitech host" in labels
-    assert "Liveshare needs a connected Magitech host" in labels
+    assert "Automation management needs a connected Magimoire host" in labels
+    assert "Liveshare needs a connected Magimoire host" in labels
     assert "Available" in labels
     assert buttons == []
 
