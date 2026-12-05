@@ -166,6 +166,16 @@ class MthSharedTaskItem:
 
 
 @dataclass
+class MthRecommendationItem:
+    """Host-derived UI suggestion shown in the Session Panel."""
+
+    id: str
+    title: str
+    reason: str
+    action: str
+
+
+@dataclass
 class MthTrajectoryEntry:
     """Single event entry in the Trajectory ledger view."""
 
@@ -402,6 +412,7 @@ class MthAppState:
         self.jobs: list[MthJobItem] = []
         self.subagents: list[MthSubagentItem] = []
         self.shared_tasks: list[MthSharedTaskItem] = []
+        self.recommendations: list[MthRecommendationItem] = []
         self.automation_tasks: list[dict[str, Any]] = []
         self.live_shares: list[dict[str, Any]] = []
 
