@@ -246,7 +246,7 @@ def _render_automations(app: MthApp, container: ui.column) -> None:
                 f"Automation management needs a connected {PRODUCT_NAME} host"
             ).classes("text-sm font-medium mth-ink-primary")
             ui.label(
-                "Run mth-web or connect this UI to a host to manage scheduled tasks."
+                "Run magi-web or connect this UI to a host to manage scheduled tasks."
             ).classes("text-xs mth-ink-muted text-center")
 
 
@@ -261,7 +261,7 @@ def _render_liveshare(app: MthApp, container: ui.column) -> None:
                 "text-sm font-medium mth-ink-primary"
             )
             ui.label(
-                "Run mth-web or connect this UI to a host to create and manage shares."
+                "Run magi-web or connect this UI to a host to create and manage shares."
             ).classes("text-xs mth-ink-muted text-center")
 
 

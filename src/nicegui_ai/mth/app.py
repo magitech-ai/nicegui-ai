@@ -20,6 +20,8 @@ from .state import (
     MthDiffItem,
     MthJobItem,
     MthSession,
+    MthSharedTaskItem,
+    MthSubagentItem,
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
@@ -216,6 +218,7 @@ class MthApp(ui.element):
         on_permission_change: Callable[[str], Any] | None = None,
         on_preset_change: Callable[[str], Any] | None = None,
         on_plan_toggle: Callable[[bool], Any] | None = None,
+        on_teamwork_toggle: Callable[[bool], Any] | None = None,
         on_feedback: Callable[[str, str], Any] | None = None,
         on_workspace_change: Callable[[str], Any] | None = None,
         on_mode_change: Callable[[str], Any] | None = None,
@@ -304,6 +307,7 @@ class MthApp(ui.element):
         self.on_permission_change = on_permission_change
         self.on_preset_change = on_preset_change
         self.on_plan_toggle = on_plan_toggle
+        self.on_teamwork_toggle = on_teamwork_toggle
         self.on_feedback = on_feedback
         self.shell_view = "conversation"
 
@@ -577,6 +581,7 @@ class MthApp(ui.element):
                             agent_preset=self.state.agent_preset,
                             agent_presets=[],
                             on_plan_toggle=self._handle_plan_toggle,
+                            on_teamwork_toggle=self.on_teamwork_toggle,
                             on_goal_change=self.on_goal_change,
                             metrics=self.state.metrics,
                             current_model=self.state.current_model,
@@ -957,6 +962,34 @@ class MthApp(ui.element):
         self.inspector_drawer.update_jobs(self.state.jobs)
         self.session_panel.refresh()
         self._render_jobs_popover()
+
+    def update_subagents(self, rows: list[dict[str, Any]]) -> None:
+        """Replace the Session Panel's subagent rows with a host-provided snapshot."""
+        self.state.subagents = [
+            MthSubagentItem(
+                session_id=str(row.get("id", "")),
+                title=str(row.get("name", "") or row.get("id", "")),
+                status=str(row.get("status", "running")),
+            )
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        self.session_panel.refresh()
+
+    def update_shared_tasks(self, rows: list[dict[str, Any]]) -> None:
+        """Replace the Session Panel's shared task rows with a host-provided snapshot."""
+        self.state.shared_tasks = [
+            MthSharedTaskItem(
+                task_id=str(row.get("id", "")),
+                title=str(row.get("subject", "") or row.get("title", "")),
+                status=str(row.get("status", "pending")),
+                owner=str(row.get("owner", "") or ""),
+                description=str(row.get("description", "") or ""),
+            )
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        self.session_panel.refresh()
 
     def _handle_navigate(self, view: str) -> None:
         """Route standalone sidebar destinations to live inline work surfaces."""

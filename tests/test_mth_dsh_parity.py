@@ -335,7 +335,7 @@ def test_magitech_brand_svgs() -> None:
     assert "MAGITECH" in spark_lockup_html()
 
 
-def test_plugin_owned_mth_components() -> None:
+def test_plugin_owned_components() -> None:
     """Exercise the concrete plugin pages rather than only the registry shell."""
     with ui.column():
         catalog = MthPluginCatalogPanel(
