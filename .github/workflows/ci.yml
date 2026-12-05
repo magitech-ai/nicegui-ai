@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Push version tag and trigger release
+      - name: Push version tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,9 +45,5 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -a "$TAG" -m "$TAG"
             git push origin "$TAG"
-            echo "Pushed tag $TAG."
-            # Tags pushed with GITHUB_TOKEN do not trigger workflows, so
-            # dispatch the release explicitly.
-            gh workflow run "Release" --ref "$TAG"
-            echo "Triggered Release workflow for $TAG."
+            echo "Pushed tag $TAG. Publishing is triggered by creating the matching GitHub release."
           fi
