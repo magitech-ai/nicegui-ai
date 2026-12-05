@@ -19,6 +19,7 @@ from .state import (
     MthDeliverableItem,
     MthDiffItem,
     MthJobItem,
+    MthRecommendationItem,
     MthSession,
     MthSharedTaskItem,
     MthSubagentItem,
@@ -143,6 +144,30 @@ class MthSessionPanel(ui.element):
                                     )
                                     ui.label(task.status).classes(
                                         "text-[10px] mth-font-mono mth-ink-secondary mth-recessed px-1.5 py-0.5 rounded"
+                                    )
+
+                    with ui.column().classes(
+                        "w-full mth-elevated rounded-2xl p-3 gap-1.5"
+                    ):
+                        with ui.row().classes("w-full items-center justify-between"):
+                            ui.label("Recommendations").classes(
+                                "text-xs font-semibold mth-ink-secondary"
+                            )
+                            ui.label(str(len(self.state.recommendations))).classes(
+                                "text-[10px] mth-font-mono mth-ink-muted mth-recessed px-1.5 py-0.2 rounded-full"
+                            )
+                        if not self.state.recommendations:
+                            ui.label("No recommendations").classes(
+                                "text-xs mth-ink-muted"
+                            )
+                        else:
+                            for rec in self.state.recommendations[:5]:
+                                with ui.column().classes("w-full gap-0.5"):
+                                    ui.label(rec.title).classes(
+                                        "text-xs mth-ink-primary"
+                                    )
+                                    ui.label(rec.reason).classes(
+                                        "text-[10px] mth-ink-muted"
                                     )
 
                     with ui.column().classes(
@@ -985,6 +1010,20 @@ class MthApp(ui.element):
                 status=str(row.get("status", "pending")),
                 owner=str(row.get("owner", "") or ""),
                 description=str(row.get("description", "") or ""),
+            )
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        self.session_panel.refresh()
+
+    def update_recommendations(self, rows: list[dict[str, Any]]) -> None:
+        """Replace Session Panel recommendations with a host-derived snapshot."""
+        self.state.recommendations = [
+            MthRecommendationItem(
+                id=str(row.get("id", "")),
+                title=str(row.get("title", "") or row.get("id", "")),
+                reason=str(row.get("reason", "")),
+                action=str(row.get("action", "")),
             )
             for row in rows
             if isinstance(row, dict)
