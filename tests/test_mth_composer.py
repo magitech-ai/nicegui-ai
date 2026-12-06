@@ -142,3 +142,65 @@ def test_mth_composer_dsh_parity_interactions():
     composer._toggle_goal_pause()
     composer._clear_goal()
     assert len(goals) >= 2
+
+
+def test_mth_composer_submit_avoids_double_send_with_attachment_callback() -> None:
+    """submit() calls on_send_with_attachments exclusively when both handlers are set."""
+    from nicegui import ui
+
+    from nicegui_ai.mth import MthApp
+    from nicegui_ai.mth.state import MthAttachment
+
+    sent_plain: list[str] = []
+    sent_with_attachments: list[tuple[str, list[MthAttachment]]] = []
+
+    composer = MthComposer(
+        on_send=lambda text: sent_plain.append(text),
+        on_send_with_attachments=lambda text, atts: sent_with_attachments.append(
+            (text, atts)
+        ),
+    )
+    composer.set_text("hello world")
+    composer.submit()
+    assert sent_plain == []
+    assert len(sent_with_attachments) == 1
+    assert sent_with_attachments[0] == ("hello world", [])
+
+    att = MthAttachment(
+        id="att-1",
+        name="note.png",
+        media_type="image/png",
+        size_bytes=4,
+        data_b64="AAAA",
+    )
+    composer.attachments.append(att)
+    composer.set_text("with image")
+    composer.submit()
+    assert sent_plain == []
+    assert len(sent_with_attachments) == 2
+    assert sent_with_attachments[1] == ("with image", [att])
+
+    # Fallback: on_send still fires when on_send_with_attachments is absent.
+    fallback_plain: list[str] = []
+    fallback_composer = MthComposer(on_send=lambda text: fallback_plain.append(text))
+    fallback_composer.set_text("only plain")
+    fallback_composer.submit()
+    assert fallback_plain == ["only plain"]
+
+    # End-to-end through MthApp (which registers both composer callbacks):
+    app_plain: list[str] = []
+    app_with_att: list[tuple[str, list[dict[str, object]]]] = []
+    with ui.column():
+        app = MthApp(
+            on_send_prompt=lambda text: app_plain.append(text),
+            on_send_with_attachments=lambda text, imgs: app_with_att.append(
+                (text, imgs)
+            ),
+        )
+        sess = app.state.create_session("Test", workspace="/tmp")
+        initial_turns = len(sess.turns)
+        app.composer.set_text("single submit")
+        app.composer.submit()
+        assert len(sess.turns) == initial_turns + 1
+        assert app_plain == []
+        assert app_with_att == [("single submit", [])]
