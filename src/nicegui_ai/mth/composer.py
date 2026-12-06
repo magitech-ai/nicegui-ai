@@ -1263,7 +1263,7 @@ class MthComposer(ui.column):
             return
         if self.on_send_with_attachments:
             self.on_send_with_attachments(text, submitted_attachments)
-        if self.on_send:
+        elif self.on_send:
             self.on_send(text)
 
     def abort(self) -> None:
