@@ -45,11 +45,13 @@ class MthSessionPanel(ui.element):
         state: MthAppState,
         on_close: Callable[[], Any] | None = None,
         on_kill_job: Callable[[str], Any] | None = None,
+        on_recommendation_action: Callable[[MthRecommendationItem], Any] | None = None,
     ) -> None:
         super().__init__("aside")
         self.state = state
         self.on_close = on_close
         self.on_kill_job = on_kill_job
+        self.on_recommendation_action = on_recommendation_action
         self.classes(
             "w-72 h-full mth-sidebar border-l mth-border-seam flex flex-col shrink-0 overflow-hidden"
         )
@@ -163,7 +165,22 @@ class MthSessionPanel(ui.element):
                             )
                         else:
                             for rec in self.state.recommendations[:5]:
-                                with ui.column().classes("w-full gap-0.5"):
+                                with (
+                                    ui.column()
+                                    .classes(
+                                        "w-full gap-0.5 rounded-lg px-2 py-1 mth-row-hover cursor-pointer"
+                                        if rec.action
+                                        else "w-full gap-0.5 px-2 py-1"
+                                    )
+                                    .on(
+                                        "click",
+                                        lambda _, item=rec: (
+                                            self.on_recommendation_action(item)
+                                            if self.on_recommendation_action is not None
+                                            else None
+                                        ),
+                                    )
+                                ):
                                     ui.label(rec.title).classes(
                                         "text-xs mth-ink-primary"
                                     )
@@ -255,6 +272,9 @@ class MthApp(ui.element):
         on_refresh_changes: Callable[[], Any] | None = None,
         on_terminal_interrupt: Callable[[], Any] | None = None,
         on_list_dir: Callable[[str], Any] | None = None,
+        on_create_dir: Callable[[str], Any] | None = None,
+        on_recommendation_action: Callable[[MthRecommendationItem], Any] | None = None,
+        on_profile_change: Callable[[str], Any] | None = None,
         on_read_file: Callable[[str], Any] | None = None,
         on_export_session: Callable[[], Any] | None = None,
         on_action_card_act: Callable[[str, str], Any] | None = None,
@@ -361,6 +381,9 @@ class MthApp(ui.element):
         self.on_plan_toggle = on_plan_toggle
         self.on_teamwork_toggle = on_teamwork_toggle
         self.on_feedback = on_feedback
+        self.on_create_dir = on_create_dir
+        self.on_recommendation_action = on_recommendation_action
+        self.on_profile_change = on_profile_change
         self.shell_view = "conversation"
 
         self.classes(
@@ -390,6 +413,8 @@ class MthApp(ui.element):
                 on_open_shortcuts=self.on_open_shortcuts,
                 on_navigate=self.on_navigate,
                 on_theme_change=lambda m: self.apply_settings(theme_mode=m),
+                on_list_dir=self.on_list_dir,
+                on_create_dir=self.on_create_dir,
                 connection_status=self.state.connection_status,
             )
 
@@ -449,10 +474,17 @@ class MthApp(ui.element):
                                     "text-[11px] mth-font-mono mth-ink-secondary mth-row-hover mth-recessed rounded-lg px-2 shrink-0"
                                 )
                             )
+                            profile_options = list(self.state.profiles) or [
+                                self.state.active_profile
+                            ]
                             self.profile_select = (
                                 ui.select(
-                                    options=self.state.profiles,
-                                    value=self.state.active_profile,
+                                    options=profile_options,
+                                    value=(
+                                        self.state.active_profile
+                                        if self.state.active_profile in profile_options
+                                        else profile_options[0]
+                                    ),
                                     on_change=lambda e: self._handle_profile_change(
                                         e.value
                                     ),
@@ -461,6 +493,9 @@ class MthApp(ui.element):
                                 .classes(
                                     "text-[11px] mth-ink-secondary mth-recessed rounded-lg px-2"
                                 )
+                            )
+                            self.profile_select.set_visibility(
+                                len(self.state.profiles) > 1
                             )
 
                         # Right cluster: Jobs popover + Session Panel + Right Inspector + Conversation (...) Menu
@@ -667,6 +702,7 @@ class MthApp(ui.element):
                 state=self.state,
                 on_close=self.toggle_session_panel,
                 on_kill_job=self.on_kill_job,
+                on_recommendation_action=self._trigger_recommendation,
             )
             self.session_panel.set_visibility(self.state.session_panel_open)
 
@@ -867,7 +903,11 @@ class MthApp(ui.element):
             call_id = str(payload.get("callId", "")) or f"call-{seq}"
             name = str(payload.get("name", "tool"))
             raw_payload = raw.get("payload", {})
-            args = raw_payload.get("args", {}) if isinstance(raw_payload, dict) else {}
+            args = (
+                raw_payload.get("arguments", {})
+                if isinstance(raw_payload, dict)
+                else {}
+            )
             if not isinstance(args, dict):
                 args = {}
             tool = self.state.add_tool_call(turn.turn_id, call_id, name, args)
@@ -888,10 +928,12 @@ class MthApp(ui.element):
             call_id = str(payload.get("callId", ""))
             content = str(payload.get("content", ""))
             raw_payload = raw.get("payload", {})
-            is_err = (
-                bool(raw_payload.get("isError"))
-                if isinstance(raw_payload, dict)
-                else False
+            raw_msg = (
+                raw_payload.get("message", {}) if isinstance(raw_payload, dict) else {}
+            )
+            is_err = bool(
+                (raw_msg.get("isError") if isinstance(raw_msg, dict) else False)
+                or payload.get("isError")
             )
             status = (
                 ToolExecutionStatus.FAILED if is_err else ToolExecutionStatus.COMPLETED
@@ -1294,6 +1336,8 @@ class MthApp(ui.element):
         active = self.state.get_active_session()
         if not active or not active.turns:
             self.timeline.render_session(active)
+        if self.on_profile_change is not None:
+            self.on_profile_change(new_profile)
 
     def _status_label_and_ink(self, sess: MthSession) -> tuple[str, str]:
         return {
@@ -1369,17 +1413,22 @@ class MthApp(ui.element):
                                 "mth-ink-muted"
                             )
                             ui.label("..").classes("mth-font-mono mth-ink-secondary")
-                    try:
-                        subdirs = sorted(
-                            (
-                                p
-                                for p in target.iterdir()
-                                if p.is_dir() and not p.name.startswith(".")
-                            ),
-                            key=lambda p: p.name.lower(),
-                        )[:60]
-                    except OSError:
-                        subdirs = []
+                    subdirs: list[Path] = []
+                    if self.on_list_dir is not None:
+                        try:
+                            listed = self.on_list_dir(str(target))
+                            if isinstance(listed, list):
+                                for entry in listed:
+                                    if isinstance(entry, dict) and entry.get("is_dir"):
+                                        name = str(entry.get("name") or "")
+                                        if name and not name.startswith("."):
+                                            subdirs.append(target / name)
+                                    elif isinstance(entry, str) and entry:
+                                        subdirs.append(target / entry)
+                                subdirs.sort(key=lambda p: p.name.lower())
+                                subdirs = subdirs[:60]
+                        except Exception:
+                            subdirs = []
                     if not subdirs:
                         ui.label("No subfolders").classes(
                             "text-xs mth-ink-muted px-3 py-4 text-center w-full"
@@ -1423,12 +1472,17 @@ class MthApp(ui.element):
 
                     def _do_mkdir() -> None:
                         fname = str(name_in.value or "").strip()
-                        if fname and "/" not in fname and fname not in (".", ".."):
+                        if (
+                            fname
+                            and "/" not in fname
+                            and fname not in (".", "..")
+                            and self.on_create_dir is not None
+                        ):
                             target_dir = state["current"] / fname
                             try:
-                                target_dir.mkdir(parents=True, exist_ok=True)
+                                self.on_create_dir(str(target_dir))
                                 _refresh_dirs(target_dir)
-                            except OSError:
+                            except Exception:
                                 pass
                         mk_dlg.close()
 
@@ -1610,27 +1664,46 @@ class MthApp(ui.element):
         if self.on_export_session is not None:
             self.on_export_session()
 
+    def _trigger_recommendation(self, rec: MthRecommendationItem) -> None:
+        if not rec.action:
+            return
+        if self.on_recommendation_action is not None:
+            self.on_recommendation_action(rec)
+        elif rec.action == "settings":
+            self.on_open_settings()
+        else:
+            self.on_navigate(rec.action)
+
     def _handle_send_with_attachments(
         self, text: str, attachments: list[MthAttachment]
     ) -> None:
-        """Send a prompt with uploaded image attachments to the host."""
+        """Send a prompt with uploaded image or workspace file attachments to the host."""
         turn = self.state.add_turn(text)
         turn.is_deliberating = True
         self.timeline.render_turn(turn)
         self.timeline.start_running_tail("Thinking...")
         self.composer.set_running(True)
         self._sync_header_chrome()
-        images = [
-            {
-                "data": att.data_b64,
-                "mediaType": att.media_type,
-                "name": att.name,
-            }
-            for att in attachments
-            if att.data_b64
-        ]
+        payload_attachments: list[dict[str, Any]] = []
+        for att in attachments:
+            if att.data_b64:
+                payload_attachments.append(
+                    {
+                        "data": att.data_b64,
+                        "mediaType": att.media_type,
+                        "name": att.name,
+                    }
+                )
+            elif att.name:
+                payload_attachments.append(
+                    {
+                        "path": att.name,
+                        "mediaType": att.media_type,
+                        "name": att.name,
+                    }
+                )
         if self.on_send_with_attachments is not None:
-            self.on_send_with_attachments(text, images)
+            self.on_send_with_attachments(text, payload_attachments)
         elif self.on_send_prompt is not None:
             self.on_send_prompt(text)
 
@@ -1647,6 +1720,9 @@ class MthApp(ui.element):
         """Fork active session at a specific historical turn."""
         sess = self.state.get_active_session()
         if sess:
+            if self.on_fork_session is not None:
+                self.on_fork_session(sess.id)
+                return
             forked = self.state.create_session(
                 title=f"Branch of {sess.title}", workspace=sess.workspace
             )
@@ -1677,28 +1753,3 @@ class MthApp(ui.element):
                 else:
                     self._handle_send(turn.user_text)
                 return
-
-
-def register_mth_routes(prefix: str = "") -> None:
-    """Register the MTH page route on the active NiceGUI app."""
-    route_path = prefix or "/"
-
-    @ui.page(route_path)
-    def _mth_route() -> None:
-        setup_mth_theme()
-        MthApp()
-
-
-def main() -> None:
-    """Launch the standalone product Desktop & Web UI server."""
-    register_mth_routes("/")
-    ui.run(
-        title=PRODUCT_NAME,
-        port=8080,
-        dark=True,
-        reload=False,
-    )
-
-
-if __name__ in {"__main__", "__mp_main__"}:
-    main()

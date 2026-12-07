@@ -32,80 +32,38 @@ MTH_THEME_CSS = """
   --q-primary: #E85D35 !important;
 
   /* DSH-equivalent structural aliases mapped to Magitech tokens */
-  --dsw-alias-bg-base: var(--mg-surface-canvas);
-  --dsw-alias-bg-layer-1: var(--mg-surface-elevated);
-  --dsw-alias-bg-layer-2: var(--mg-surface-recessed);
-  --dsw-alias-bg-layer-3: #221E2A;
-  --dsw-specific-sidebar-fill: var(--mg-surface-elevated);
-  --dsw-specific-input-major: var(--mg-surface-elevated);
-  --dsw-specific-bubble: var(--mg-surface-recessed);
-  --dsw-alias-card-fill: var(--mg-surface-elevated);
-  --dsw-alias-card-hover: var(--mg-surface-recessed);
-  --dsw-alias-markdown-code-block: var(--mg-surface-recessed);
-  --dsw-menu-surface-fill: rgba(21, 19, 25, 0.96);
-  --dsw-menu-backdrop-filter: blur(24px) saturate(130%);
-  --dsw-alias-bg-mask-1: rgba(13, 12, 15, 0.64);
 
-  --dsw-alias-label-primary: var(--mg-ink-primary);
-  --dsw-alias-label-secondary: var(--mg-ink-secondary);
-  --dsw-alias-label-tertiary: var(--mg-ink-muted);
-  --dsw-alias-label-caption: var(--mg-ink-muted);
 
-  --dsw-alias-border-l1: rgba(255, 255, 255, 0.05);
-  --dsw-alias-border-l2: var(--mg-surface-seam);
-  --dsw-alias-border-l3: var(--mg-surface-seam);
-  --dsw-alias-border-l4: var(--mg-border-interactive);
 
-  --dsw-alias-state-business-primary: var(--mg-accent-primary);
-  --dsw-alias-link: var(--mg-accent-primary);
-  --dsw-alias-state-success: var(--mg-status-pass-fg);
-  --dsw-alias-state-warn: var(--mg-status-warn-fg);
-  --dsw-alias-state-error: var(--mg-status-danger-fg);
-  --dsw-alias-state-done: var(--mg-accent-solar);
 
-  --dsw-alias-file-diff-added-bg: rgba(74, 168, 150, 0.16);
-  --dsw-alias-file-diff-deleted-bg: rgba(240, 106, 106, 0.16);
+  --mg-diff-added-bg: rgba(74, 168, 150, 0.16);
+  --mg-diff-deleted-bg: rgba(240, 106, 106, 0.16);
 
   /* Unified DSH Radius Scale (retained for rounded DSH chrome parity) */
-  --dsw-radius-xs: 4px;
-  --dsw-radius-sm: 8px;
-  --dsw-radius-md: 12px;
-  --dsw-radius-lg: 16px;
-  --dsw-radius-xl: 20px;
-  --dsw-radius-panel: 28px;
+  --mg-radius-xs: 4px;
+  --mg-radius-sm: 8px;
+  --mg-radius-md: 12px;
+  --mg-radius-lg: 16px;
+  --mg-radius-xl: 20px;
+  --mg-radius-panel: 28px;
 
   /* Elevation Shadows */
-  --dsw-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(0, 0, 0, 0.28);
-  --dsw-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 28px rgba(0, 0, 0, 0.42);
-  --dsw-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 18px 44px rgba(0, 0, 0, 0.56);
+  --mg-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(0, 0, 0, 0.28);
+  --mg-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 28px rgba(0, 0, 0, 0.42);
+  --mg-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 18px 44px rgba(0, 0, 0, 0.56);
 
   /* Motion & Focus */
   --ds-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
-  --dsw-focus-ring-width: 2px;
+  --mg-focus-ring-width: 2px;
 
   /* Brand Typography */
-  --dsh-font-family-text-default: "Söhne", "Switzer", "Adwaita Sans", "Nimbus Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --dsh-font-family-code-default: "Berkeley Mono", "iA Writer Mono S", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --mth-font-size-text: 14px;
-  --mth-font-size-code: 12px;
-  --mth-font-size-terminal: 13px;
+  --mg-font-sans: "Söhne", "Switzer", "Adwaita Sans", "Nimbus Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mg-font-mono: "Berkeley Mono", "iA Writer Mono S", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --mg-font-size-text: 14px;
+  --mg-font-size-code: 12px;
+  --mg-font-size-terminal: 13px;
 
   /* Backward-compatible --mth-* aliases */
-  --mth-bg: var(--mg-surface-canvas);
-  --mth-surface: var(--mg-surface-elevated);
-  --mth-card: var(--mg-surface-elevated);
-  --mth-card-hover: var(--mg-surface-recessed);
-  --mth-border: var(--mg-surface-seam);
-  --mth-primary: var(--mg-accent-primary);
-  --mth-primary-hover: var(--mg-accent-hover);
-  --mth-accent: var(--mg-accent-solar);
-  --mth-amber: var(--mg-status-warn-fg);
-  --mth-emerald: var(--mg-status-pass-fg);
-  --mth-rose: var(--mg-status-danger-fg);
-  --mth-text-main: var(--mg-ink-primary);
-  --mth-text-muted: var(--mg-ink-secondary);
-  --mth-font-mono: var(--dsh-font-family-code-default);
-  --mth-font-sans: var(--dsh-font-family-text-default);
 }
 
 /* Explicit Light Theme Override (Warm Alabaster Paper) */
@@ -134,38 +92,34 @@ body[data-theme="light"] {
   --mg-spark-eye: #131215;
   --q-primary: #B83718 !important;
 
-  --dsw-alias-bg-layer-3: #DFDBD0;
-  --dsw-menu-surface-fill: rgba(239, 236, 228, 0.98);
-  --dsw-alias-bg-mask-1: rgba(19, 18, 21, 0.24);
-  --dsw-alias-border-l1: rgba(19, 18, 21, 0.05);
-  --dsw-alias-file-diff-added-bg: rgba(30, 108, 95, 0.12);
-  --dsw-alias-file-diff-deleted-bg: rgba(166, 38, 38, 0.12);
+  --mg-diff-added-bg: rgba(30, 108, 95, 0.12);
+  --mg-diff-deleted-bg: rgba(166, 38, 38, 0.12);
 
-  --dsw-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(19, 18, 21, 0.06);
-  --dsw-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 24px rgba(19, 18, 21, 0.10);
-  --dsw-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 16px 40px rgba(19, 18, 21, 0.16);
+  --mg-elevation-soft: 0 0 0 1px var(--mg-surface-seam), 0 2px 8px rgba(19, 18, 21, 0.06);
+  --mg-elevation-panel: 0 0 0 1px var(--mg-surface-seam), 0 8px 24px rgba(19, 18, 21, 0.10);
+  --mg-elevation-prominent: 0 0 0 1px var(--mg-border-interactive), 0 16px 40px rgba(19, 18, 21, 0.16);
 }
 
 html, body {
   --q-primary: var(--mg-accent-primary) !important;
   background-color: var(--mg-surface-canvas) !important;
   color: var(--mg-ink-primary) !important;
-  font-family: var(--dsh-font-family-text-default) !important;
-  font-size: var(--mth-font-size-text);
+  font-family: var(--mg-font-sans) !important;
+  font-size: var(--mg-font-size-text);
   overflow: hidden;
   margin: 0;
   padding: 0;
 }
 
 .mth-font-mono {
-  font-family: var(--dsh-font-family-code-default) !important;
-  font-size: var(--mth-font-size-code);
+  font-family: var(--mg-font-mono) !important;
+  font-size: var(--mg-font-size-code);
   font-variant-numeric: tabular-nums;
 }
 
 .mth-terminal-font {
-  font-family: var(--dsh-font-family-code-default) !important;
-  font-size: var(--mth-font-size-terminal);
+  font-family: var(--mg-font-mono) !important;
+  font-size: var(--mg-font-size-terminal);
   font-variant-numeric: tabular-nums;
 }
 
@@ -188,7 +142,7 @@ html, body {
   background-color: var(--mg-surface-elevated) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--mg-radius-lg);
 }
 
 .mth-recessed {
@@ -201,7 +155,7 @@ html, body {
   background-color: var(--mg-surface-recessed) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam);
-  border-radius: var(--dsw-radius-lg);
+  border-radius: var(--mg-radius-lg);
 }
 
 .mth-composer-box,
@@ -209,15 +163,15 @@ html, body {
   background-color: var(--mg-surface-elevated) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam);
-  border-radius: var(--dsw-radius-panel);
-  box-shadow: var(--dsw-elevation-panel);
+  border-radius: var(--mg-radius-panel);
+  box-shadow: var(--mg-elevation-panel);
 }
 
 .mth-btn-neutral {
   background-color: var(--mg-surface-recessed) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam) !important;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--mg-radius-md);
   transition: background-color 140ms var(--ds-ease-in-out), border-color 140ms var(--ds-ease-in-out);
 }
 .mth-btn-neutral:hover {
@@ -231,7 +185,7 @@ html, body {
   background-color: var(--mg-accent-primary) !important;
   color: var(--mg-ink-on-accent) !important;
   border: 1px solid transparent !important;
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--mg-radius-md);
   font-weight: 600;
 }
 .mth-btn-accent *,
@@ -322,15 +276,15 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
   background-color: var(--mg-surface-elevated) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam) !important;
-  border-radius: var(--dsw-radius-lg) !important;
-  box-shadow: var(--dsw-elevation-panel) !important;
+  border-radius: var(--mg-radius-lg) !important;
+  box-shadow: var(--mg-elevation-panel) !important;
 }
 
 .q-dialog .q-card {
   background-color: var(--mg-surface-elevated) !important;
   color: var(--mg-ink-primary) !important;
   border: 1px solid var(--mg-surface-seam) !important;
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--mg-radius-xl);
 }
 .q-field__native,
 .q-field__input,
@@ -352,17 +306,17 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
 .mth-markdown p:last-child { margin-bottom: 0; }
 .mth-markdown a { color: var(--mg-accent-primary); text-decoration: underline; }
 .mth-markdown code {
-  font-family: var(--dsh-font-family-code-default);
+  font-family: var(--mg-font-mono);
   background: var(--mg-surface-recessed);
   border: 1px solid var(--mg-surface-seam);
   padding: 1px 5px;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--mg-radius-xs);
   font-size: 0.9em;
 }
 .mth-markdown pre {
   background: var(--mg-surface-recessed);
   border: 1px solid var(--mg-surface-seam);
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--mg-radius-md);
   padding: 12px 14px;
   overflow-x: auto;
 }
@@ -396,7 +350,7 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
 
 /* Keyboard Focus Ring */
 :focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--mg-accent-primary);
+  outline: var(--mg-focus-ring-width) solid var(--mg-accent-primary);
   outline-offset: 2px;
 }
 
@@ -466,9 +420,9 @@ def apply_font_sizes(
         if getattr(core, "loop", None) is not None:
             ui.run_javascript(
                 "const r = document.documentElement;"
-                f"r.style.setProperty('--mth-font-size-text', '{t_px}px');"
-                f"r.style.setProperty('--mth-font-size-code', '{c_px}px');"
-                f"r.style.setProperty('--mth-font-size-terminal', '{term_px}px');"
+                f"r.style.setProperty('--mg-font-size-text', '{t_px}px');"
+                f"r.style.setProperty('--mg-font-size-code', '{c_px}px');"
+                f"r.style.setProperty('--mg-font-size-terminal', '{term_px}px');"
             )
     except Exception:
         pass

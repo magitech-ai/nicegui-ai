@@ -213,12 +213,10 @@ class MthDiffPreview(ui.column):
                     line_style = ""
                     text_cls = "mth-ink-primary"
                     if line.startswith("+") and not line.startswith("+++"):
-                        line_style = "background: var(--dsw-alias-file-diff-added-bg);"
+                        line_style = "background: var(--mg-diff-added-bg);"
                         text_cls = "mth-ink-pass"
                     elif line.startswith("-") and not line.startswith("---"):
-                        line_style = (
-                            "background: var(--dsw-alias-file-diff-deleted-bg);"
-                        )
+                        line_style = "background: var(--mg-diff-deleted-bg);"
                         text_cls = "mth-ink-danger"
                     elif line.startswith("@@"):
                         text_cls = "mth-ink-accent font-semibold"
@@ -897,9 +895,12 @@ class MthBrowserPanel(ui.column):
                 ui.button(icon="input", on_click=self._navigate_from_input).props(
                     "dense flat round size=xs"
                 ).classes("mth-ink-accent").tooltip("Open URL")
-                ui.button(icon="open_in_new", on_click=self._open_external).props(
-                    "dense flat round size=xs"
-                ).classes("mth-ink-secondary").tooltip("Open in system browser")
+                self.external_btn = (
+                    ui.button(icon="open_in_new", on_click=self._open_external)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-secondary")
+                    .tooltip("Open in system browser")
+                )
                 self.sandbox_btn = (
                     ui.button(icon="shield", on_click=self._toggle_sandbox)
                     .props("dense flat round size=xs")
@@ -943,6 +944,9 @@ class MthBrowserPanel(ui.column):
         self.back_btn.set_visibility(bool(self.navigation.can_go_back))
         self.forward_btn.set_visibility(bool(self.navigation.can_go_forward))
         self.reload_btn.set_visibility(self.revision > 0)
+        self.external_btn.set_visibility(
+            bool(self.current_url is not None and self.sandboxed)
+        )
         self.sandbox_btn.props(f"icon={'shield' if self.sandboxed else 'shield_off'}")
 
     @staticmethod
@@ -1291,6 +1295,12 @@ class MthInspectorDrawer(ui.element):
 
     def _update_tab_visibility(self) -> None:
         forge_enabled = self.capabilities.github_forge or self.capabilities.worktrees
+        if hasattr(self, "term_btn"):
+            self.term_btn.set_visibility(self.capabilities.terminal)
+        if hasattr(self, "jobs_btn"):
+            self.jobs_btn.set_visibility(self.capabilities.jobs)
+        if hasattr(self, "browser_btn"):
+            self.browser_btn.set_visibility(self.capabilities.browser)
         self.diff_view.set_visibility(self.active_tab == "diff")
         self.file_tree.set_visibility(self.active_tab == "files")
         self.changes_panel.set_visibility(self.active_tab == "changes")

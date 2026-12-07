@@ -231,6 +231,8 @@ class MthSessionDrawer(ui.element):
         on_open_shortcuts: Callable[[], Any] | None = None,
         on_navigate: Callable[[str], Any] | None = None,
         on_theme_change: Callable[[str], Any] | None = None,
+        on_list_dir: Callable[[str], Any] | None = None,
+        on_create_dir: Callable[[str], Any] | None = None,
         connection_status: str = "connected",
     ) -> None:
         super().__init__("aside")
@@ -252,6 +254,8 @@ class MthSessionDrawer(ui.element):
         self.on_open_shortcuts = on_open_shortcuts
         self.on_navigate = on_navigate
         self.on_theme_change = on_theme_change
+        self.on_list_dir = on_list_dir
+        self.on_create_dir = on_create_dir
         self.connection_status = connection_status
 
         # View and filter state (DSH 3-section View Options parity)
@@ -849,17 +853,22 @@ class MthSessionDrawer(ui.element):
                                 "mth-ink-muted"
                             )
                             ui.label("..").classes("mth-font-mono mth-ink-secondary")
-                    try:
-                        subdirs = sorted(
-                            (
-                                p
-                                for p in target.iterdir()
-                                if p.is_dir() and not p.name.startswith(".")
-                            ),
-                            key=lambda p: p.name.lower(),
-                        )[:60]
-                    except OSError:
-                        subdirs = []
+                    subdirs: list[Path] = []
+                    if self.on_list_dir is not None:
+                        try:
+                            listed = self.on_list_dir(str(target))
+                            if isinstance(listed, list):
+                                for entry in listed:
+                                    if isinstance(entry, dict) and entry.get("is_dir"):
+                                        name = str(entry.get("name") or "")
+                                        if name and not name.startswith("."):
+                                            subdirs.append(target / name)
+                                    elif isinstance(entry, str) and entry:
+                                        subdirs.append(target / entry)
+                                subdirs.sort(key=lambda p: p.name.lower())
+                                subdirs = subdirs[:60]
+                        except Exception:
+                            subdirs = []
                     if not subdirs:
                         ui.label("No subfolders").classes(
                             "text-xs mth-ink-muted px-3 py-4 text-center w-full"
@@ -904,12 +913,17 @@ class MthSessionDrawer(ui.element):
 
                     def _do_mkdir() -> None:
                         fname = str(name_in.value or "").strip()
-                        if fname and "/" not in fname and fname not in (".", ".."):
+                        if (
+                            fname
+                            and "/" not in fname
+                            and fname not in (".", "..")
+                            and self.on_create_dir is not None
+                        ):
                             target_dir = state["current"] / fname
                             try:
-                                target_dir.mkdir(parents=True, exist_ok=True)
+                                self.on_create_dir(str(target_dir))
                                 _refresh_dirs(target_dir)
-                            except OSError:
+                            except Exception:
                                 pass
                         mk_dlg.close()
 

@@ -2,9 +2,6 @@
 
 from typing import Any
 
-import pytest
-
-from nicegui_ai.mth.adapter import MthStreamAdapter
 from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
 from nicegui_ai.mth.composer import MthComposer, MthModelSelectDialog
@@ -39,10 +36,10 @@ from nicegui_ai.mth.tool_card import MthToolCard
 def test_mth_theme_setup():
     """Verify MTH theme CSS contains root variables and dark mode colors."""
     setup_mth_theme()
-    assert "--mth-bg:" in MTH_THEME_CSS
-    assert "--mth-card:" in MTH_THEME_CSS
-    assert "--mth-primary:" in MTH_THEME_CSS
-    assert "--mth-border:" in MTH_THEME_CSS
+    assert "--mg-surface-canvas:" in MTH_THEME_CSS
+    assert "--mg-surface-elevated:" in MTH_THEME_CSS
+    assert "--mg-accent-primary:" in MTH_THEME_CSS
+    assert "--mg-surface-seam:" in MTH_THEME_CSS
 
 
 def test_mth_app_state_lifecycle():
@@ -655,28 +652,6 @@ def test_mth_timeline_progression():
 
     assert len(timeline.rendered_turns) == 1
     assert timeline.rendered_turns["turn-1"].user_text == "Inspect repository"
-
-
-@pytest.mark.asyncio
-async def test_mth_stream_adapter():
-    """Verify MthStreamAdapter processes streamed events."""
-    adapter = MthStreamAdapter()
-    received_tokens: list[str] = []
-    received_reasoning: list[str] = []
-    resolved_tools: list[str] = []
-
-    adapter.on_token(lambda chunk: received_tokens.append(chunk))
-    adapter.on_reasoning(lambda thought: received_reasoning.append(thought))
-    adapter.on_tool_resolved(lambda name, res: resolved_tools.append(f"{name}:{res}"))
-
-    await adapter.feed_token("Hello ")
-    await adapter.feed_token("world!")
-    await adapter.feed_reasoning("Planning steps...")
-    await adapter.feed_tool_resolution("read_file", "file contents")
-
-    assert received_tokens == ["Hello ", "world!"]
-    assert received_reasoning == ["Planning steps..."]
-    assert resolved_tools == ["read_file:file contents"]
 
 
 def test_mth_app_assembly():

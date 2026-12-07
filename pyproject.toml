@@ -42,8 +42,6 @@ nicegui-ai = "nicegui_ai.gallery:main"
 nicegui-ai-demo = "nicegui_ai.demo:main"
 nicegui-antigravity = "nicegui_ai.antigravity.app:main"
 nicegui-ai-antigravity = "nicegui_ai.antigravity.app:main"
-nicegui-mth = "nicegui_ai.mth.app:main"
-nicegui-ai-mth = "nicegui_ai.mth.app:main"
 
 [project.entry-points."nicegui_ai.mth.ui_plugins"]
 builtins = "nicegui_ai.mth.plugins:builtins"

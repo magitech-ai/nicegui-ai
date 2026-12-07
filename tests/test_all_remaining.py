@@ -26,8 +26,6 @@ from nicegui_ai.antigravity.title_bar import TitleBar
 from nicegui_ai.composer import AiComposer
 from nicegui_ai.demo import DemoStreamFactory, demo_page
 from nicegui_ai.gallery import gallery_page
-from nicegui_ai.mth.adapter import MthStreamAdapter
-from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.command_picker import MthCommandFastpicker
 from nicegui_ai.mth.composer import MthComposer
 from nicegui_ai.mth.context_meter import MthContextMeter
@@ -189,16 +187,7 @@ def test_title_bar_all():
 
 
 def test_mth_adapter_all():
-    adapter = MthStreamAdapter()
-    assert adapter is not None
 
-
-def test_mth_app_all():
-    app = MthApp()
-    assert app is not None
-
-
-def test_mth_command_picker_all():
     picker = MthCommandFastpicker()
     assert picker is not None
 

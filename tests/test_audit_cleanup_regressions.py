@@ -1,0 +1,179 @@
+"""Regression tests for nicegui-ai stack audit cleanup items."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from nicegui import ui
+
+from nicegui_ai.mth.app import MthApp
+from nicegui_ai.mth.composer import MthComposer
+from nicegui_ai.mth.inspector_drawer import MthBrowserPanel
+from nicegui_ai.mth.state import (
+    MthAppState,
+    MthAttachment,
+    MthCapabilities,
+    MthRecommendationItem,
+    ToolExecutionStatus,
+)
+
+
+def test_preset_menu_is_attached_to_preset_button() -> None:
+    """_render_preset_menu must create ui.menu inside self.preset_btn."""
+    with ui.column():
+        composer = MthComposer(
+            agent_preset="standard",
+            agent_presets=[
+                {"id": "standard", "name": "Standard"},
+                {"id": "minimal", "name": "Minimal"},
+            ],
+        )
+        menus = [
+            child
+            for child in composer.preset_btn.default_slot.children
+            if isinstance(child, ui.menu)
+        ]
+        assert len(menus) == 1
+
+
+def test_workspace_file_attachments_preserved_on_submit() -> None:
+    """Workspace file attachments (empty data_b64) are forwarded, not dropped."""
+    captured: list[tuple[str, list[dict[str, Any]]]] = []
+    with ui.column():
+        app = MthApp(
+            on_send_with_attachments=lambda text, atts: captured.append((text, atts))
+        )
+        ws_att = MthAttachment(
+            id="att-1",
+            name="src/app.py",
+            size_bytes=128,
+            media_type="text/x-python",
+            is_image=False,
+            data_b64="",
+        )
+        img_att = MthAttachment(
+            id="att-2",
+            name="shot.png",
+            size_bytes=4,
+            media_type="image/png",
+            is_image=True,
+            data_b64="MTIzNA==",
+        )
+        app._handle_send_with_attachments("check these", [ws_att, img_att])
+
+    assert len(captured) == 1
+    text, atts = captured[0]
+    assert text == "check these"
+    assert len(atts) == 2
+    assert atts[0] == {
+        "path": "src/app.py",
+        "mediaType": "text/x-python",
+        "name": "src/app.py",
+    }
+    assert atts[1]["data"] == "MTIzNA=="
+
+
+def test_apply_ui_event_reads_arguments_and_nested_is_error() -> None:
+    """apply_ui_event reads harness 'arguments' and nested message['isError']."""
+    with ui.column():
+        app = MthApp()
+        app.apply_ui_event(
+            "tool-call",
+            {"callId": "c-1", "name": "bash"},
+            {"seq": 1, "payload": {"arguments": {"command": "ls -la"}}},
+        )
+        turn = app.state.get_active_turn()
+        assert turn is not None
+        assert turn.tool_calls[0].args == {"command": "ls -la"}
+
+        app.apply_ui_event(
+            "tool-result",
+            {"callId": "c-1", "content": "boom"},
+            {"seq": 2, "payload": {"message": {"isError": True}}},
+        )
+        assert turn.tool_calls[0].status == ToolExecutionStatus.FAILED
+
+
+def test_fork_turn_invokes_host_on_fork_session() -> None:
+    """_handle_fork_turn delegates to on_fork_session instead of creating a local ghost."""
+    forked_ids: list[str] = []
+    with ui.column():
+        app = MthApp(on_fork_session=lambda sid: forked_ids.append(sid))
+        sess = app.state.create_session(title="Live")
+        turn = app.state.add_turn("hello")
+        app._handle_fork_turn(turn.turn_id)
+    assert forked_ids == [sess.id]
+
+
+def test_recommendations_and_profile_change_callbacks() -> None:
+    """Clicking a recommendation and changing profile invoke host callbacks."""
+    actions: list[str] = []
+    profiles: list[str] = []
+    with ui.column():
+        state = MthAppState(active_profile="web", profiles=["web", "desktop"])
+        app = MthApp(
+            state=state,
+            on_recommendation_action=lambda rec: actions.append(rec.action),
+            on_profile_change=lambda p: profiles.append(p),
+        )
+        app._trigger_recommendation(
+            MthRecommendationItem(
+                id="r1", title="Enable plugin", reason="Helpful", action="plugins"
+            )
+        )
+        app._handle_profile_change("desktop")
+    assert actions == ["plugins"]
+    assert profiles == ["desktop"]
+
+
+def test_capabilities_default_false_and_browser_external_btn_gated() -> None:
+    """Optional capabilities default to False; external_btn hidden when unsandboxed."""
+    caps = MthCapabilities()
+    assert caps.automations is False
+    assert caps.terminal is False
+    assert caps.jobs is False
+    with ui.column():
+        panel = MthBrowserPanel()
+        panel.navigate("https://example.com")
+        assert panel.external_btn.visible is True
+        panel._toggle_sandbox()
+        assert panel.sandboxed is False
+        assert panel.external_btn.visible is False
+
+
+def test_workspace_dialogs_use_host_callbacks() -> None:
+    """Workspace chooser and session drawer dialog route listing via on_list_dir."""
+    listed_paths: list[str] = []
+    created_paths: list[str] = []
+    with ui.column():
+        app = MthApp(
+            on_list_dir=lambda path: (
+                listed_paths.append(path) or [{"name": "sub", "is_dir": True}]
+            ),
+            on_create_dir=lambda path: created_paths.append(path),
+        )
+        app._open_workspace_chooser()
+        app.session_drawer._show_add_workspace_dialog()
+    assert len(listed_paths) >= 2
+
+
+def test_recommendation_fallback_routes_settings_and_nav() -> None:
+    """Without on_recommendation_action, settings opens settings and other navigates."""
+    navs: list[str] = []
+    settings_opened: list[bool] = []
+    with ui.column():
+        app = MthApp(
+            on_open_settings=lambda: settings_opened.append(True),
+            on_navigate=lambda target: navs.append(target),
+        )
+        app._trigger_recommendation(
+            MthRecommendationItem(id="1", title="No-op", reason="", action="")
+        )
+        app._trigger_recommendation(
+            MthRecommendationItem(id="2", title="Config", reason="", action="settings")
+        )
+        app._trigger_recommendation(
+            MthRecommendationItem(id="3", title="Plugins", reason="", action="plugins")
+        )
+    assert settings_opened == [True]
+    assert navs == ["plugins"]

@@ -5,7 +5,6 @@ from .action_card import (
     extract_action_card_blocks,
     strip_action_card_blocks,
 )
-from .adapter import MthStreamAdapter
 from .app import MthApp, MthSessionPanel
 from .brand import (
     FAVICON_SVG,
@@ -34,8 +33,6 @@ from .inspector_drawer import (
 from .plugins import (
     BUILTIN_UI_PLUGINS,
     UI_PLUGIN_ENTRY_POINT,
-    MthAutomationPanel,
-    MthLivesharePanel,
     MthPluginCatalogPanel,
     MthUiPlugin,
     MthUiPluginRegistry,
@@ -118,7 +115,6 @@ __all__ = [
     "MthApprovalPanel",
     "MthAssistantBubble",
     "MthAttachment",
-    "MthAutomationPanel",
     "MthCommandFastpicker",
     "MthCommandItem",
     "MthCompactionItem",
@@ -136,7 +132,6 @@ __all__ = [
     "MthInspectorDrawer",
     "MthJobItem",
     "MthJobsPanel",
-    "MthLivesharePanel",
     "MthModelSelectDialog",
     "MthPluginCatalogPanel",
     "MthQueuedMessage",
@@ -152,7 +147,6 @@ __all__ = [
     "MthSharedTaskItem",
     "MthStatsPills",
     "MthStatsView",
-    "MthStreamAdapter",
     "MthSubagentItem",
     "MthTerminalDock",
     "MthTimeline",

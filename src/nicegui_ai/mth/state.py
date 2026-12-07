@@ -265,7 +265,7 @@ class MthContextOccupancy:
     """Token pressure and breakdown of the current model context window."""
 
     used_tokens: int = 0
-    context_window: int = 128000
+    context_window: int = 0
     system_tokens: int = 0
     tools_tokens: int = 0
     message_tokens: int = 0
@@ -343,22 +343,21 @@ class MthCapabilities:
     """Live host capability flags gating optional UI chrome (DSH parity)."""
 
     liveshare: bool = False
-    automations: bool = True
+    automations: bool = False
     browser: bool = False
-    subagents: bool = True
+    subagents: bool = False
     agent_team: bool = False
-    trajectory: bool = True
-    jobs: bool = True
-    terminal: bool = True
-    plugins: bool = True
-    # Built-in kernel primitives are enabled by default; host-service panels stay False until reported by host/capabilities.
-    action_cards: bool = True
+    trajectory: bool = False
+    jobs: bool = False
+    terminal: bool = False
+    plugins: bool = False
+    action_cards: bool = False
     worktrees: bool = False
     github_forge: bool = False
     voice_stt: bool = False
     voice_tts: bool = False
     timeline: bool = False
-    inspector: bool = True
+    inspector: bool = False
 
 
 class MthAppState:
@@ -370,12 +369,12 @@ class MthAppState:
         profiles: list[str] | None = None,
         sessions: list[MthSession] | None = None,
         workspace_root: str = ".",
-        current_model: str = "default-chat",
+        current_model: str = "",
         available_models: list[MthModelOption] | None = None,
-        permission_preset: str = "auto",
+        permission_preset: str = "workspace-write",
     ) -> None:
         self.active_profile = active_profile
-        self.profiles = profiles or ["default", "code", "research"]
+        self.profiles = list(profiles or [])
         self.sessions: list[MthSession] = sessions or []
         self.active_session_id: str | None = (
             self.sessions[0].id if self.sessions else None

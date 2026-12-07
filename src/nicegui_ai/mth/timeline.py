@@ -1100,10 +1100,6 @@ class MthTimeline(ui.element):
         if self.on_select_profile:
             self.on_select_profile(profile)
 
-    def _handle_starter(self, prompt: str) -> None:
-        if self.on_starter_prompt:
-            self.on_starter_prompt(prompt)
-
     def _hide_hero(self) -> None:
         self.hero_stage.clear()
         self._hero_container = None
