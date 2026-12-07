@@ -307,7 +307,10 @@ def test_stats_view_forge_inspector_and_timeline_tree() -> None:
                 github_forge=True,
                 timeline=True,
                 inspector=True,
-            )
+            ),
+            on_refresh_forge=lambda: refreshed.append("drawer-forge"),
+            on_refresh_timeline=lambda: refreshed.append("drawer-timeline"),
+            on_refresh_inspector=lambda: refreshed.append("drawer-inspector"),
         )
         drawer.update_forge({"branch": "main", "worktrees": [], "dirty": []})
         drawer.update_timeline_tree({"trees": []})
@@ -320,6 +323,24 @@ def test_stats_view_forge_inspector_and_timeline_tree() -> None:
         assert drawer.timeline_tree_panel.visible is True
         drawer.set_tab("inspector")
         assert drawer.runtime_inspector.visible is True
+        assert refreshed == ["drawer-forge", "drawer-timeline", "drawer-inspector"]
+
+        disabled_drawer = MthInspectorDrawer(
+            capabilities=MthCapabilities(
+                worktrees=False,
+                github_forge=False,
+                timeline=False,
+                inspector=False,
+            ),
+            on_refresh_forge=lambda: refreshed.append("disabled-forge"),
+            on_refresh_timeline=lambda: refreshed.append("disabled-timeline"),
+            on_refresh_inspector=lambda: refreshed.append("disabled-inspector"),
+        )
+        for tab in ("forge", "timeline", "inspector", "diff"):
+            disabled_drawer.set_tab(tab)
+        assert "disabled-forge" not in refreshed
+        assert "disabled-timeline" not in refreshed
+        assert "disabled-inspector" not in refreshed
 
         app_state = MthAppState(sessions=[MthSession(id="s1", title="Test")])
         app = MthApp(
