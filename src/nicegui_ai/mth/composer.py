@@ -877,27 +877,31 @@ class MthComposer(ui.column):
                     f"""
                     (async () => {{
                         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+                        const map = (window.__mthVoiceRecMap = window.__mthVoiceRecMap || {{}});
                         const stream = await navigator.mediaDevices.getUserMedia({{audio: true}});
-                        const rec = new MediaRecorder(stream);
+                        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(
+                            (t) => typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)
+                        ) || '';
+                        const rec = mime ? new MediaRecorder(stream, {{mimeType: mime}}) : new MediaRecorder(stream);
                         const chunks = [];
                         rec.ondataavailable = (e) => {{ if (e.data.size > 0) chunks.push(e.data); }};
                         rec.onstop = async () => {{
                             stream.getTracks().forEach(t => t.stop());
-                            const blob = new Blob(chunks, {{type: rec.mimeType || 'audio/webm'}});
+                            const blob = new Blob(chunks, {{type: rec.mimeType || mime || 'audio/webm'}});
                             const buf = await blob.arrayBuffer();
                             const bytes = new Uint8Array(buf);
                             let bin = '';
                             for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
                             emitEvent('mth-voice-audio', {{audioBase64: btoa(bin)}}, {self.id});
                         }};
-                        window.__mthVoiceRec = rec;
+                        map[String({self.id})] = rec;
                         rec.start();
                     }})();
                     """
                 )
             else:
                 ui.run_javascript(
-                    "if (window.__mthVoiceRec && window.__mthVoiceRec.state !== 'inactive') window.__mthVoiceRec.stop();"
+                    f"(() => {{ const rec = (window.__mthVoiceRecMap || {{}})[String({self.id})]; if (rec && rec.state !== 'inactive') rec.stop(); }})();"
                 )
         except Exception:
             pass

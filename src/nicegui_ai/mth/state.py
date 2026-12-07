@@ -351,6 +351,7 @@ class MthCapabilities:
     jobs: bool = True
     terminal: bool = True
     plugins: bool = True
+    # Built-in kernel primitives are enabled by default; host-service panels stay False until reported by host/capabilities.
     action_cards: bool = True
     worktrees: bool = False
     github_forge: bool = False

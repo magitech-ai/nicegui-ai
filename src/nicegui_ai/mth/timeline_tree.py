@@ -113,8 +113,17 @@ class MthTimelineTreePanel(ui.column):
             )
             children_by_parent.setdefault(parent_key, []).append(task)
 
+        visited: set[str] = set()
+
         def _visit(parent_id: str | None, depth: int) -> None:
+            if depth >= 50:
+                return
             for task in children_by_parent.get(parent_id, []):
+                task_id = str(task.get("id", ""))
+                if task_id and task_id in visited:
+                    continue
+                if task_id:
+                    visited.add(task_id)
                 status = str(task.get("status", "pending"))
                 status_cls = {
                     "completed": "mth-ink-pass",
@@ -125,13 +134,14 @@ class MthTimelineTreePanel(ui.column):
                 with ui.row().classes(
                     f"w-full items-center justify-between gap-2 pl-{pad} py-0.5 text-xs"
                 ):
-                    ui.label(str(task.get("title") or task.get("id") or "")).classes(
+                    ui.label(str(task.get("title") or task_id)).classes(
                         "mth-ink-primary truncate flex-grow"
                     )
                     ui.label(status).classes(
                         f"text-[10px] mth-font-mono shrink-0 {status_cls}"
                     )
-                _visit(str(task.get("id", "")), depth + 1)
+                if task_id:
+                    _visit(task_id, depth + 1)
 
         _visit(None, 0)
 

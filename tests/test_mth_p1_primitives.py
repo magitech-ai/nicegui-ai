@@ -342,3 +342,96 @@ def test_stats_view_forge_inspector_and_timeline_tree() -> None:
         assert "app-stats" in refreshed
         app.set_active_view("chat")
         assert app.state.active_view == "chat"
+
+
+def test_p1_panels_empty_truncation_and_cycle_guards() -> None:
+    notes: list[tuple[str, str]] = []
+    with ui.column():
+        card = MthActionCard(
+            card_id="c-unk",
+            action="custom-action",
+            title="Custom Action",
+            brief="Custom brief",
+            details={"key": "val"},
+            phase="pending",
+        )
+        assert card.action == "custom-action"
+
+        stats = MthStatsView()
+        stats.set_stats({})
+        assert stats.stats_data == {}
+
+        forge = MthForgePanel()
+        forge.set_state(
+            {
+                "branch": "feat/x",
+                "dirty": [{"path": f"f{i}.py", "status": "M"} for i in range(18)],
+                "worktrees": [],
+                "ghAvailable": False,
+            }
+        )
+        forge.set_state(
+            {
+                "branch": "feat/x",
+                "dirty": [],
+                "worktrees": [],
+                "pullRequest": {
+                    "number": 9,
+                    "title": "PR",
+                    "state": "OPEN",
+                    "mergeable": "MERGEABLE",
+                    "checks": [
+                        {"name": f"c{i}", "conclusion": "SUCCESS"} for i in range(15)
+                    ],
+                },
+            }
+        )
+        assert len(forge.state["pullRequest"]["checks"]) == 15
+
+        tl = MthTimelineTreePanel(
+            on_annotate=lambda tid, txt: notes.append((tid, txt)),
+        )
+        tl.set_state({"trees": []})
+        # Cyclic tasks + deep tasks should terminate safely without RecursionError
+        tl.set_state(
+            {
+                "activeTreeId": "cyc",
+                "trees": [
+                    {
+                        "id": "cyc",
+                        "title": "Cycle Test",
+                        "tasks": [
+                            {
+                                "id": "a",
+                                "parent": "b",
+                                "title": "A",
+                                "status": "pending",
+                            },
+                            {
+                                "id": "b",
+                                "parent": "a",
+                                "title": "B",
+                                "status": "failed",
+                            },
+                            {"id": "root", "title": "Root", "status": "completed"},
+                        ],
+                    }
+                ],
+            }
+        )
+        assert tl.state["activeTreeId"] == "cyc"
+
+        insp = MthRuntimeInspectorPanel()
+        insp.type_filter = "turn"
+        insp.set_snapshot(
+            runtime_data={"services": [], "fibers": []},
+            session_data={
+                "projections": {"as_of_seq": 1, "values": {}},
+                "events": [
+                    {"seq": 0, "type": "turn/start", "payload": {}},
+                    {"seq": 1, "type": "user/message", "payload": {}},
+                ],
+                "llmFetches": [],
+            },
+        )
+        assert insp.type_filter == "turn"

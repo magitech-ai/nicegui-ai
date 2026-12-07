@@ -47,6 +47,7 @@ def extract_action_card_blocks(
         marker_char = marker[0]
         marker_len = len(marker)
         if marker_char == "`" and "`" in info:
+            # Per CommonMark spec, backtick code fence info strings cannot contain backticks.
             idx += 1
             continue
         start_line = idx

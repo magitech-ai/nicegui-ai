@@ -107,6 +107,10 @@ class MthForgePanel(ui.column):
                             ui.label(str(item.get("status", ""))).classes(
                                 "mth-ink-warn shrink-0"
                             )
+                    if len(dirty) > 15:
+                        ui.label(f"+{len(dirty) - 15} more").classes(
+                            "text-[10px] mth-ink-muted"
+                        )
 
             # 3. Sibling worktrees + creator
             worktrees = list(self.state.get("worktrees") or [])
@@ -219,6 +223,10 @@ class MthForgePanel(ui.column):
                                 "mth-ink-primary truncate flex-grow"
                             )
                             ui.label(conclusion).classes(f"shrink-0 {cls}")
+                    if len(checks) > 12:
+                        ui.label(f"+{len(checks) - 12} more").classes(
+                            "text-[10px] mth-ink-muted"
+                        )
                     if self.on_rerun_checks is not None and pr_num is not None:
                         rerun_cb = self.on_rerun_checks
                         ui.button(
