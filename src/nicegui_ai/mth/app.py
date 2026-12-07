@@ -27,6 +27,7 @@ from .state import (
     MthTrajectoryEntry,
     ToolExecutionStatus,
 )
+from .stats_view import MthStatsView
 from .theme import apply_font_sizes, apply_theme_mode, setup_mth_theme
 from .timeline import MthTimeline, MthTrajectoryView
 from .ui_bundles import (
@@ -256,6 +257,19 @@ class MthApp(ui.element):
         on_list_dir: Callable[[str], Any] | None = None,
         on_read_file: Callable[[str], Any] | None = None,
         on_export_session: Callable[[], Any] | None = None,
+        on_action_card_act: Callable[[str, str], Any] | None = None,
+        on_voice_audio: Callable[[str], Any] | None = None,
+        on_read_aloud: Callable[[str], Any] | None = None,
+        on_refresh_stats: Callable[[], Any] | None = None,
+        on_refresh_forge: Callable[[], Any] | None = None,
+        on_create_worktree: Callable[[str, str], Any] | None = None,
+        on_enter_worktree: Callable[[str], Any] | None = None,
+        on_exit_worktree: Callable[[bool], Any] | None = None,
+        on_remove_worktree: Callable[[str], Any] | None = None,
+        on_rerun_checks: Callable[[int | None], Any] | None = None,
+        on_refresh_timeline: Callable[[], Any] | None = None,
+        on_annotate_timeline: Callable[[str, str | None], Any] | None = None,
+        on_refresh_inspector: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__("div")
         self.state = state or MthAppState()
@@ -311,6 +325,19 @@ class MthApp(ui.element):
         self.on_list_dir = on_list_dir
         self.on_read_file = on_read_file
         self.on_export_session = on_export_session
+        self.on_action_card_act = on_action_card_act
+        self.on_voice_audio = on_voice_audio
+        self.on_read_aloud = on_read_aloud
+        self.on_refresh_stats = on_refresh_stats
+        self.on_refresh_forge = on_refresh_forge
+        self.on_create_worktree = on_create_worktree
+        self.on_enter_worktree = on_enter_worktree
+        self.on_exit_worktree = on_exit_worktree
+        self.on_remove_worktree = on_remove_worktree
+        self.on_rerun_checks = on_rerun_checks
+        self.on_refresh_timeline = on_refresh_timeline
+        self.on_annotate_timeline = on_annotate_timeline
+        self.on_refresh_inspector = on_refresh_inspector
         self.on_send_prompt = on_send_prompt
         self.on_send_with_attachments = on_send_with_attachments
         self.on_abort_turn = on_abort_turn
@@ -569,6 +596,14 @@ class MthApp(ui.element):
                             .props("dense flat no-caps size=sm")
                             .classes("px-2 py-1 text-xs mth-tab-idle")
                         )
+                        self.stats_tab_btn = (
+                            ui.button(
+                                "Stats",
+                                on_click=lambda: self.set_active_view("stats"),
+                            )
+                            .props("dense flat no-caps size=sm")
+                            .classes("px-2 py-1 text-xs mth-tab-idle")
+                        )
 
                 # 2b. Conversation Body Container
                 self.conversation_body = ui.column().classes(
@@ -584,12 +619,17 @@ class MthApp(ui.element):
                         on_select_workspace=lambda ws: self._handle_new_session(ws),
                         on_select_profile=self._handle_profile_change,
                         on_retry_turn=self._handle_retry_turn,
+                        on_action_card_act=self.on_action_card_act,
+                        on_read_aloud=self.on_read_aloud,
+                        tts_available=self.state.capabilities.voice_tts,
                         workspace_name=self.state.workspace_root,
                         active_profile=self.state.active_profile,
                         work_details_mode=self.state.work_details_mode,
                     )
                     self.trajectory_view = MthTrajectoryView()
                     self.trajectory_view.set_visibility(False)
+                    self.stats_view = MthStatsView(on_refresh=self.on_refresh_stats)
+                    self.stats_view.set_visibility(False)
 
                     self.composer_wrapper = ui.column().classes(
                         "w-full mx-auto z-10 shrink-0"
@@ -599,6 +639,8 @@ class MthApp(ui.element):
                             on_send=self._handle_send,
                             on_send_with_attachments=self._handle_send_with_attachments,
                             on_export=self._handle_export,
+                            on_voice_audio=self.on_voice_audio,
+                            stt_available=self.state.capabilities.voice_stt,
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,
                             on_permission_change=self._handle_permission_change,
@@ -642,6 +684,15 @@ class MthApp(ui.element):
                 capabilities=self.state.capabilities,
                 on_list_dir=self.on_list_dir,
                 on_read_file=self.on_read_file,
+                on_refresh_forge=self.on_refresh_forge,
+                on_create_worktree=self.on_create_worktree,
+                on_enter_worktree=self.on_enter_worktree,
+                on_exit_worktree=self.on_exit_worktree,
+                on_remove_worktree=self.on_remove_worktree,
+                on_rerun_checks=self.on_rerun_checks,
+                on_refresh_timeline=self.on_refresh_timeline,
+                on_annotate_timeline=self.on_annotate_timeline,
+                on_refresh_inspector=self.on_refresh_inspector,
             )
             self.inspector_drawer.set_visibility(self.state.inspector_open)
 
@@ -694,27 +745,42 @@ class MthApp(ui.element):
             render_fn(self.inline_view_container)
 
     def set_active_view(self, view: str) -> None:
-        """Switch center view between 'chat' and 'trajectory'."""
-        self.state.active_view = "trajectory" if view == "trajectory" else "chat"
+        """Switch center view between 'chat', 'trajectory', and 'stats'."""
+        if view in ("trajectory", "stats"):
+            self.state.active_view = view
+        else:
+            self.state.active_view = "chat"
         is_chat = self.state.active_view == "chat"
+        is_traj = self.state.active_view == "trajectory"
+        is_stats = self.state.active_view == "stats"
         self.timeline.set_visibility(is_chat)
-        self.trajectory_view.set_visibility(not is_chat)
+        self.trajectory_view.set_visibility(is_traj)
+        self.stats_view.set_visibility(is_stats)
         self.chat_tab_btn.classes(
             replace="px-2 py-1 text-xs mth-tab-active"
             if is_chat
             else "px-2 py-1 text-xs mth-tab-idle"
         )
         self.trajectory_tab_btn.classes(
-            replace="px-2 py-1 text-xs mth-tab-idle"
-            if is_chat
-            else "px-2 py-1 text-xs mth-tab-active"
+            replace="px-2 py-1 text-xs mth-tab-active"
+            if is_traj
+            else "px-2 py-1 text-xs mth-tab-idle"
         )
+        self.stats_tab_btn.classes(
+            replace="px-2 py-1 text-xs mth-tab-active"
+            if is_stats
+            else "px-2 py-1 text-xs mth-tab-idle"
+        )
+        if is_stats and self.on_refresh_stats is not None:
+            self.on_refresh_stats()
         self._sync_header_chrome()
 
     def apply_capabilities(self, capabilities: MthCapabilities) -> None:
-        """Apply live host capability flags to the inspector chrome."""
+        """Apply live host capability flags to the inspector and voice chrome."""
         self.state.capabilities = capabilities
         self.inspector_drawer.set_capabilities(capabilities)
+        self.composer.set_voice_available(capabilities.voice_stt)
+        self.timeline.set_tts_available(capabilities.voice_tts)
 
     def set_browser_app_origin(self, origin: str) -> None:
         """Give the browser preview the app origin it must refuse."""

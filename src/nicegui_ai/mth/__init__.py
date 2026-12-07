@@ -1,5 +1,10 @@
 """Magitech Harness (MTH) Desktop & Web UI components for NiceGUI."""
 
+from .action_card import (
+    MthActionCard,
+    extract_action_card_blocks,
+    strip_action_card_blocks,
+)
 from .adapter import MthStreamAdapter
 from .app import MthApp, MthSessionPanel
 from .brand import (
@@ -17,6 +22,7 @@ from .brand import (
 from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
 from .composer import MthComposer, MthModelSelectDialog
 from .context_meter import MthContextBreakdownDialog, MthContextMeter
+from .forge_panel import MthForgePanel
 from .inspector_drawer import (
     MthDiffPreview,
     MthFileTree,
@@ -34,6 +40,7 @@ from .plugins import (
     MthUiPlugin,
     MthUiPluginRegistry,
 )
+from .runtime_inspector import MthRuntimeInspectorPanel
 from .session_drawer import MthSessionDrawer, MthSessionRow
 from .state import (
     MthAppState,
@@ -60,6 +67,7 @@ from .state import (
     format_tokens,
 )
 from .stats_pills import MthStatsPills, format_duration
+from .stats_view import MthStatsView
 from .theme import MTH_THEME_CSS, apply_font_sizes, apply_theme_mode, setup_mth_theme
 from .timeline import (
     MthAssistantBubble,
@@ -74,6 +82,7 @@ from .timeline import (
     MthUserBubble,
     clean_first_line,
 )
+from .timeline_tree import MthTimelineTreePanel
 from .tool_card import (
     AskQuestionToolCard,
     BashToolCard,
@@ -103,6 +112,7 @@ __all__ = [
     "MTH_THEME_CSS",
     "BUILTIN_UI_PLUGINS",
     "UI_PLUGIN_ENTRY_POINT",
+    "MthActionCard",
     "MthApp",
     "MthAppState",
     "MthApprovalPanel",
@@ -121,6 +131,7 @@ __all__ = [
     "MthDiffItem",
     "MthDiffPreview",
     "MthFileTree",
+    "MthForgePanel",
     "MthGoalState",
     "MthInspectorDrawer",
     "MthJobItem",
@@ -137,12 +148,15 @@ __all__ = [
     "MthSessionRow",
     "MthSessionStats",
     "MthRecommendationItem",
+    "MthRuntimeInspectorPanel",
     "MthSharedTaskItem",
     "MthStatsPills",
+    "MthStatsView",
     "MthStreamAdapter",
     "MthSubagentItem",
     "MthTerminalDock",
     "MthTimeline",
+    "MthTimelineTreePanel",
     "MthTodoItem",
     "MthToolCard",
     "MthToolCallItem",
@@ -170,6 +184,7 @@ __all__ = [
     "clean_first_line",
     "create_tool_card",
     "discover_mth_ui_bundles",
+    "extract_action_card_blocks",
     "favicon_data_url",
     "format_clock_time",
     "format_duration",
@@ -179,4 +194,5 @@ __all__ = [
     "setup_mth_theme",
     "spark_lockup_html",
     "spark_mark_html",
+    "strip_action_card_blocks",
 ]
