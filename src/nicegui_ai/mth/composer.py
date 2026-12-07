@@ -10,7 +10,7 @@ from typing import Any
 import nicegui
 from nicegui import ui
 
-from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
+from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
 from .state import (
     MthAttachment,
@@ -199,15 +199,11 @@ DEFAULT_PERMISSION_OPTIONS: list[dict[str, Any]] = [
     {"value": "auto", "name": "Auto"},
     {"value": "workspace-write", "name": "Workspace Write"},
     {"value": "read-only", "name": "Read-Only"},
-    {"value": "full-access", "name": "Full Access"},
+    {"value": "danger-full-access", "name": "Full Access"},
 ]
 
 #: Presets whose enablement confirms first, keyed by host catalog vocabulary.
 ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
-    "full-access": (
-        "Enable Full Access?",
-        "Full Access allows shell commands and file mutations without interactive approval prompts.",
-    ),
     "danger-full-access": (
         "Enable Full Access?",
         "Full file access without approval prompts; shell commands and file mutations run unconfined.",
@@ -243,7 +239,7 @@ class MthComposer(ui.column):
         slash_commands: list[str] | None = None,
         placeholder: str = "Ask anything, / for commands, @ for files...",
         metrics: MthSessionStats | None = None,
-        current_model: str = "default-chat",
+        current_model: str = "",
         available_models: list[MthModelOption] | None = None,
         permission_preset: str = "workspace-write",
         agent_preset: str = "",
@@ -294,12 +290,7 @@ class MthComposer(ui.column):
         self.goal = MthGoalState()
         self.queued_messages: list[MthQueuedMessage] = []
         self.context_occupancy = context_occupancy or MthContextOccupancy()
-        self.available_files: list[str] = [
-            "README.md",
-            "pyproject.toml",
-            "src/",
-            "tests/",
-        ]
+        self.available_files: list[str] = []
         self.available_sessions: list[str] = []
 
         self.classes(
@@ -531,22 +522,25 @@ class MthComposer(ui.column):
             return  # UI elements can only be built inside a client slot
         self.preset_btn.set_text(self._preset_label(self.agent_preset))
         self.preset_btn.clear()
-        with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
-            for row in self.agent_presets:
-                preset_id = str(row.get("id", ""))
-                if not preset_id:
-                    continue
-                with ui.menu_item(
-                    on_click=lambda _, value=preset_id: self._select_preset(value)
-                ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
-                    with ui.row().classes("w-full items-center justify-between gap-2"):
-                        ui.label(str(row.get("name") or preset_id)).classes(
-                            "mth-ink-primary font-medium"
-                            if self.agent_preset == preset_id
-                            else "mth-ink-secondary"
-                        )
-                        if self.agent_preset == preset_id:
-                            ui.icon("check", size="14px").classes("mth-ink-accent")
+        with self.preset_btn:
+            with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
+                for row in self.agent_presets:
+                    preset_id = str(row.get("id", ""))
+                    if not preset_id:
+                        continue
+                    with ui.menu_item(
+                        on_click=lambda _, value=preset_id: self._select_preset(value)
+                    ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
+                        with ui.row().classes(
+                            "w-full items-center justify-between gap-2"
+                        ):
+                            ui.label(str(row.get("name") or preset_id)).classes(
+                                "mth-ink-primary font-medium"
+                                if self.agent_preset == preset_id
+                                else "mth-ink-secondary"
+                            )
+                            if self.agent_preset == preset_id:
+                                ui.icon("check", size="14px").classes("mth-ink-accent")
 
     def _select_preset(self, preset_id: str) -> None:
         self.agent_preset = preset_id
@@ -1033,7 +1027,7 @@ class MthComposer(ui.column):
 
     def _request_permission_change(self, preset: str) -> None:
         """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity)."""
-        if preset not in ("danger-full-access", "full-access", "auto") or (
+        if preset not in ("danger-full-access", "auto") or (
             preset == self.permission_preset
         ):
             self._set_permission(preset)
@@ -1071,7 +1065,7 @@ class MthComposer(ui.column):
             "auto": "Auto",
             "workspace-write": "Workspace Write",
             "read-only": "Read-Only",
-            "full-access": "Full Access",
+            "danger-full-access": "Full Access",
         }
         self.perm_btn.text = preset_labels.get(preset, preset)
         if self.on_permission_change:
@@ -1085,10 +1079,6 @@ class MthComposer(ui.column):
             self.plan_btn.classes(add="hidden", remove="mth-ink-accent")
         if self.on_plan_toggle:
             self.on_plan_toggle(self.plan_mode)
-
-    def _open_command_picker(self) -> None:
-        fastpicker = MthCommandFastpicker(on_select=self._handle_command_picker_select)
-        fastpicker.open()
 
     def _handle_command_picker_select(self, cmd: MthCommandItem) -> None:
         self.set_text(f"{cmd.token} ")

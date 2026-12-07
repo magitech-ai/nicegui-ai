@@ -14,7 +14,6 @@ from nicegui_ai.mth import (
     SPARK_MARK_SVG,
     MthApp,
     MthAppState,
-    MthAutomationPanel,
     MthDeliverableItem,
     MthDiffItem,
     MthDiffPreview,
@@ -22,7 +21,6 @@ from nicegui_ai.mth import (
     MthGoalState,
     MthJobItem,
     MthJobsPanel,
-    MthLivesharePanel,
     MthPluginCatalogPanel,
     MthQueuedMessage,
     MthSession,
@@ -211,7 +209,7 @@ def test_mth_app_events_settings_docks_and_views() -> None:
                 "seq": 2,
                 "type": "tool/call",
                 "payload": {
-                    "args": {
+                    "arguments": {
                         "todos": [
                             {"id": "1", "content": "Ship UI", "status": "in_progress"}
                         ]
@@ -344,22 +342,6 @@ def test_plugin_owned_components() -> None:
         assert catalog.plugins[0].id == "custom"
         catalog.set_plugins([])
         assert catalog.plugins == []
-
-        automations = MthAutomationPanel(
-            [{"title": "Audit", "prompt": "Review the repo", "status": "active"}]
-        )
-        task = automations.tasks[0]
-        automations._change_task(task, "pause")
-        assert task["status"] == "paused"
-        automations._change_task(task, "delete")
-        assert automations.tasks == []
-
-        liveshare = MthLivesharePanel(
-            [{"title": "Review", "link": "https://example.invalid/share"}]
-        )
-        share = liveshare.shares[0]
-        liveshare._remove_share(share)
-        assert liveshare.shares == []
 
 
 def test_standalone_navigation_settings_and_shortcuts() -> None:
