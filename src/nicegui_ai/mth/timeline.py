@@ -11,6 +11,7 @@ from typing import Any
 
 from nicegui import core, ui
 
+from .action_card import MthActionCard, strip_action_card_blocks
 from .brand import spark_mark_html
 from .state import (
     MthDeliverableItem,
@@ -366,6 +367,8 @@ class MthAssistantBubble(ui.column):
         on_fork: Callable[[str], Any] | None = None,
         on_feedback: Callable[[str, str], Any] | None = None,
         on_retry: Callable[[str], Any] | None = None,
+        on_read_aloud: Callable[[str], Any] | None = None,
+        tts_available: bool = False,
     ) -> None:
         super().__init__()
         self.turn = turn
@@ -373,13 +376,15 @@ class MthAssistantBubble(ui.column):
         self.on_fork = on_fork
         self.on_feedback = on_feedback
         self.on_retry = on_retry
+        self.on_read_aloud = on_read_aloud
+        self.tts_available = tts_available
         self.classes("w-full gap-1 group")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
             self.markdown = ui.markdown(
-                self.turn.assistant_text,
+                strip_action_card_blocks(self.turn.assistant_text),
                 extras=["fenced-code-blocks", "tables"],
             ).classes("mth-markdown w-full text-sm leading-relaxed")
 
@@ -409,6 +414,14 @@ class MthAssistantBubble(ui.column):
                     ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
                         "Retry / regenerate response"
                     )
+
+                self.read_aloud_btn = (
+                    ui.button(icon="volume_up", on_click=self._handle_read_aloud)
+                    .props("dense flat round size=xs")
+                    .classes("mth-ink-muted hover:mth-ink-accent")
+                    .tooltip("Read aloud (voice_io TTS)")
+                )
+                self.read_aloud_btn.set_visibility(self.tts_available)
 
                 self.like_btn = (
                     ui.button(
@@ -457,9 +470,19 @@ class MthAssistantBubble(ui.column):
                             MthTurnUsageDialog.render_rows(self.turn)
 
     def set_content(self, text: str) -> None:
-        """Update markdown content."""
+        """Update markdown content (stripping raw action-card fences)."""
         self.turn.assistant_text = text
-        self.markdown.set_content(text)
+        self.markdown.set_content(strip_action_card_blocks(text))
+
+    def set_tts_available(self, available: bool) -> None:
+        """Show or hide the Read-Aloud TTS toggle button."""
+        self.tts_available = available
+        self.read_aloud_btn.set_visibility(available)
+
+    def _handle_read_aloud(self) -> None:
+        cleaned = strip_action_card_blocks(self.turn.assistant_text).strip()
+        if cleaned and self.on_read_aloud is not None:
+            self.on_read_aloud(cleaned)
 
     def _handle_fork(self) -> None:
         if self.on_fork:
@@ -887,6 +910,9 @@ class MthTimeline(ui.element):
         on_select_workspace: Callable[[str], Any] | None = None,
         on_select_profile: Callable[[str], Any] | None = None,
         on_retry_turn: Callable[[str], Any] | None = None,
+        on_action_card_act: Callable[[str, str], Any] | None = None,
+        on_read_aloud: Callable[[str], Any] | None = None,
+        tts_available: bool = False,
         workspace_name: str = "default",
         active_profile: str = "standard",
         available_workspaces: list[str] | None = None,
@@ -901,6 +927,9 @@ class MthTimeline(ui.element):
         self.on_select_workspace = on_select_workspace
         self.on_select_profile = on_select_profile
         self.on_retry_turn = on_retry_turn
+        self.on_action_card_act = on_action_card_act
+        self.on_read_aloud = on_read_aloud
+        self.tts_available = tts_available
         self.workspace_name = workspace_name
         self.active_profile = active_profile
         self.available_workspaces = list(available_workspaces or [workspace_name])
@@ -916,6 +945,8 @@ class MthTimeline(ui.element):
         self._assistant_bubbles: dict[str, MthAssistantBubble] = {}
         self._error_containers: dict[str, ui.column] = {}
         self._deliverables_containers: dict[str, ui.column] = {}
+        self._action_card_containers: dict[str, ui.column] = {}
+        self._action_cards: dict[str, MthActionCard] = {}
         self.running_tail: MthRunningTail | None = None
         self._running_timer: Any = None
         self._hero_container: ui.column | None = None
@@ -1117,6 +1148,9 @@ class MthTimeline(ui.element):
         self._reasoning_rows.clear()
         self._assistant_bubbles.clear()
         self._error_containers.clear()
+        self._deliverables_containers.clear()
+        self._action_card_containers.clear()
+        self._action_cards.clear()
         self.running_tail = None
         self._hero_container = None
         if session is not None:
@@ -1200,8 +1234,15 @@ class MthTimeline(ui.element):
                     on_fork=self.on_fork_turn,
                     on_feedback=self.on_feedback,
                     on_retry=self.on_retry_turn,
+                    on_read_aloud=self.on_read_aloud,
+                    tts_available=self.tts_available,
                 )
                 self._assistant_bubbles[turn.turn_id] = assistant_bubble
+
+                ac_box = ui.column().classes("w-full gap-1 empty:hidden")
+                self._action_card_containers[turn.turn_id] = ac_box
+                for card_spec in turn.action_cards:
+                    self._render_action_card_in_box(ac_box, card_spec)
 
                 deliv_box = ui.column().classes("w-full gap-1 empty:hidden")
                 self._deliverables_containers[turn.turn_id] = deliv_box
@@ -1340,6 +1381,63 @@ class MthTimeline(ui.element):
             )
             if turn and not turn.reasoning and not turn.tool_calls:
                 work_acc.set_visibility(False)
+
+    def _render_action_card_in_box(
+        self, box: ui.column, card_spec: dict[str, Any]
+    ) -> MthActionCard:
+        card_id = str(card_spec.get("cardId", ""))
+        with box:
+            widget = MthActionCard(
+                card_id=card_id,
+                action=str(card_spec.get("action", "")),
+                title=str(card_spec.get("title", "")),
+                brief=str(card_spec.get("brief", "")),
+                details=card_spec.get("details"),
+                phase=str(card_spec.get("phase", "pending")),
+                reason=str(card_spec.get("reason", "")),
+                on_act=self.on_action_card_act,
+            )
+        self._action_cards[card_id] = widget
+        return widget
+
+    def set_action_card(
+        self, turn_id: str, card_spec: dict[str, Any]
+    ) -> MthActionCard | None:
+        """Attach or update an Action Card widget inside *turn_id*."""
+        card_id = str(card_spec.get("cardId", ""))
+        existing = self._action_cards.get(card_id)
+        if existing is not None:
+            existing.set_decision(
+                str(card_spec.get("phase", "pending")),
+                reason=str(card_spec.get("reason", "")),
+                details=card_spec.get("details"),
+            )
+            return existing
+        turn = self.rendered_turns.get(turn_id)
+        box = self._action_card_containers.get(turn_id)
+        if turn is None or box is None:
+            return None
+        turn.action_cards.append(dict(card_spec))
+        return self._render_action_card_in_box(box, card_spec)
+
+    def update_action_card(
+        self,
+        card_id: str,
+        phase: str,
+        *,
+        reason: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Update an already rendered Action Card by *card_id*."""
+        widget = self._action_cards.get(card_id)
+        if widget is not None:
+            widget.set_decision(phase, reason=reason, details=details)
+
+    def set_tts_available(self, available: bool) -> None:
+        """Update Read-Aloud TTS visibility on all rendered assistant bubbles."""
+        self.tts_available = available
+        for bubble in self._assistant_bubbles.values():
+            bubble.set_tts_available(available)
 
     def append_assistant_text(self, turn_id: str, text: str) -> None:
         """Append streaming token text to the assistant message."""

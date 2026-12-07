@@ -210,6 +210,7 @@ class MthTurnItem:
     compaction_summary: str | None = None
     compaction_folded_count: int = 0
     feedback: str | None = None  # "like", "dislike", None
+    action_cards: list[dict[str, Any]] = field(default_factory=list)
 
 
 def format_clock_time(iso_str: str) -> str:
@@ -350,6 +351,14 @@ class MthCapabilities:
     jobs: bool = True
     terminal: bool = True
     plugins: bool = True
+    # Built-in kernel primitives are enabled by default; host-service panels stay False until reported by host/capabilities.
+    action_cards: bool = True
+    worktrees: bool = False
+    github_forge: bool = False
+    voice_stt: bool = False
+    voice_tts: bool = False
+    timeline: bool = False
+    inspector: bool = True
 
 
 class MthAppState:

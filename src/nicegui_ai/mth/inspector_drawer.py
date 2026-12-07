@@ -13,7 +13,10 @@ from nicegui import core, ui
 
 from .browser_navigation import BrowserNavigation
 from .browser_url import BrowserAddressError, parse_browser_address
+from .forge_panel import MthForgePanel
+from .runtime_inspector import MthRuntimeInspectorPanel
 from .state import MthCapabilities, MthDiffItem, MthJobItem
+from .timeline_tree import MthTimelineTreePanel
 
 
 class MthDiffPreview(ui.column):
@@ -318,6 +321,15 @@ class MthFileTree(ui.column):
         *,
         on_list_dir: Callable[[str], Any] | None = None,
         on_read_file: Callable[[str], Any] | None = None,
+        on_refresh_forge: Callable[[], Any] | None = None,
+        on_create_worktree: Callable[[str, str], Any] | None = None,
+        on_enter_worktree: Callable[[str], Any] | None = None,
+        on_exit_worktree: Callable[[bool], Any] | None = None,
+        on_remove_worktree: Callable[[str], Any] | None = None,
+        on_rerun_checks: Callable[[int | None], Any] | None = None,
+        on_refresh_timeline: Callable[[], Any] | None = None,
+        on_annotate_timeline: Callable[[str, str | None], Any] | None = None,
+        on_refresh_inspector: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__()
         self.workspace_root = workspace_root
@@ -1037,6 +1049,15 @@ class MthInspectorDrawer(ui.element):
         capabilities: MthCapabilities | None = None,
         on_list_dir: Callable[[str], Any] | None = None,
         on_read_file: Callable[[str], Any] | None = None,
+        on_refresh_forge: Callable[[], Any] | None = None,
+        on_create_worktree: Callable[[str, str], Any] | None = None,
+        on_enter_worktree: Callable[[str], Any] | None = None,
+        on_exit_worktree: Callable[[bool], Any] | None = None,
+        on_remove_worktree: Callable[[str], Any] | None = None,
+        on_rerun_checks: Callable[[int | None], Any] | None = None,
+        on_refresh_timeline: Callable[[], Any] | None = None,
+        on_annotate_timeline: Callable[[str, str | None], Any] | None = None,
+        on_refresh_inspector: Callable[[], Any] | None = None,
     ) -> None:
         super().__init__("aside")
         self.workspace_root = workspace_root
@@ -1051,6 +1072,15 @@ class MthInspectorDrawer(ui.element):
         self.on_terminal_interrupt = on_terminal_interrupt
         self.on_list_dir = on_list_dir
         self.on_read_file = on_read_file
+        self.on_refresh_forge = on_refresh_forge
+        self.on_create_worktree = on_create_worktree
+        self.on_enter_worktree = on_enter_worktree
+        self.on_exit_worktree = on_exit_worktree
+        self.on_remove_worktree = on_remove_worktree
+        self.on_rerun_checks = on_rerun_checks
+        self.on_refresh_timeline = on_refresh_timeline
+        self.on_annotate_timeline = on_annotate_timeline
+        self.on_refresh_inspector = on_refresh_inspector
         self.active_tab = "diff"
         self.is_fullscreen = False
 
@@ -1121,6 +1151,30 @@ class MthInspectorDrawer(ui.element):
                         .props("dense flat no-caps size=sm")
                         .classes("text-xs px-2 py-1 whitespace-nowrap")
                     )
+                    self.forge_btn = (
+                        ui.button(
+                            "Forge",
+                            on_click=lambda: self.set_tab("forge"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes("text-xs px-2 py-1 whitespace-nowrap")
+                    )
+                    self.timeline_btn = (
+                        ui.button(
+                            "Tasks",
+                            on_click=lambda: self.set_tab("timeline"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes("text-xs px-2 py-1 whitespace-nowrap")
+                    )
+                    self.inspector_btn = (
+                        ui.button(
+                            "Inspector",
+                            on_click=lambda: self.set_tab("inspector"),
+                        )
+                        .props("dense flat no-caps size=sm")
+                        .classes("text-xs px-2 py-1 whitespace-nowrap")
+                    )
 
                 with ui.row().classes("items-center gap-0.5 shrink-0 flex-nowrap"):
                     self.expand_btn = (
@@ -1164,6 +1218,21 @@ class MthInspectorDrawer(ui.element):
                     on_kill_job=self.on_kill_job,
                     on_refresh=self.on_refresh_jobs,
                 )
+                self.forge_panel = MthForgePanel(
+                    on_refresh=self.on_refresh_forge,
+                    on_create_worktree=self.on_create_worktree,
+                    on_enter_worktree=self.on_enter_worktree,
+                    on_exit_worktree=self.on_exit_worktree,
+                    on_remove_worktree=self.on_remove_worktree,
+                    on_rerun_checks=self.on_rerun_checks,
+                )
+                self.timeline_tree_panel = MthTimelineTreePanel(
+                    on_refresh=self.on_refresh_timeline,
+                    on_annotate=self.on_annotate_timeline,
+                )
+                self.runtime_inspector = MthRuntimeInspectorPanel(
+                    on_refresh=self.on_refresh_inspector,
+                )
 
             self._update_tab_visibility()
 
@@ -1205,6 +1274,7 @@ class MthInspectorDrawer(ui.element):
         return self.is_fullscreen
 
     def _update_tab_visibility(self) -> None:
+        forge_enabled = self.capabilities.github_forge or self.capabilities.worktrees
         self.diff_view.set_visibility(self.active_tab == "diff")
         self.file_tree.set_visibility(self.active_tab == "files")
         self.changes_panel.set_visibility(self.active_tab == "changes")
@@ -1216,6 +1286,13 @@ class MthInspectorDrawer(ui.element):
         )
         self.jobs_panel.set_visibility(
             self.capabilities.jobs and self.active_tab == "jobs"
+        )
+        self.forge_panel.set_visibility(forge_enabled and self.active_tab == "forge")
+        self.timeline_tree_panel.set_visibility(
+            self.capabilities.timeline and self.active_tab == "timeline"
+        )
+        self.runtime_inspector.set_visibility(
+            self.capabilities.inspector and self.active_tab == "inspector"
         )
 
         active_cls = "text-[11px] px-1.5 py-1 whitespace-nowrap mth-tab-active"
@@ -1241,6 +1318,24 @@ class MthInspectorDrawer(ui.element):
         )
         self.jobs_btn.classes(
             replace=active_cls if self.active_tab == "jobs" else inactive_cls
+        )
+        self.forge_btn.set_visibility(forge_enabled)
+        self.forge_btn.classes(
+            replace=active_cls
+            if self.active_tab == "forge" and forge_enabled
+            else inactive_cls
+        )
+        self.timeline_btn.set_visibility(self.capabilities.timeline)
+        self.timeline_btn.classes(
+            replace=active_cls
+            if self.active_tab == "timeline" and self.capabilities.timeline
+            else inactive_cls
+        )
+        self.inspector_btn.set_visibility(self.capabilities.inspector)
+        self.inspector_btn.classes(
+            replace=active_cls
+            if self.active_tab == "inspector" and self.capabilities.inspector
+            else inactive_cls
         )
 
     def show_diff(self, diff_item: MthDiffItem) -> None:
@@ -1288,6 +1383,25 @@ class MthInspectorDrawer(ui.element):
     def update_jobs(self, jobs: list[MthJobItem]) -> None:
         """Update the Jobs tab with current background jobs."""
         self.jobs_panel.set_jobs(jobs)
+
+    def update_forge(self, state: dict[str, Any]) -> None:
+        """Update the Forge & Worktrees tab with a host snapshot."""
+        self.forge_panel.set_state(state)
+
+    def update_timeline_tree(self, state: dict[str, Any]) -> None:
+        """Update the Timeline task tree tab with a host snapshot."""
+        self.timeline_tree_panel.set_state(state)
+
+    def update_inspector(
+        self,
+        *,
+        runtime_data: dict[str, Any] | None = None,
+        session_data: dict[str, Any] | None = None,
+    ) -> None:
+        """Update the native Animas + Session Inspector tab."""
+        self.runtime_inspector.set_snapshot(
+            runtime_data=runtime_data, session_data=session_data
+        )
 
     def _handle_file_select(self, file_path: str) -> None:
         self.show_file(file_path)

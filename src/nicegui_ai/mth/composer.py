@@ -238,6 +238,8 @@ class MthComposer(ui.column):
         on_send_with_attachments: Callable[[str, list[MthAttachment]], Any]
         | None = None,
         on_export: Callable[[], Any] | None = None,
+        on_voice_audio: Callable[[str], Any] | None = None,
+        stt_available: bool = False,
         slash_commands: list[str] | None = None,
         placeholder: str = "Ask anything, / for commands, @ for files...",
         metrics: MthSessionStats | None = None,
@@ -264,6 +266,9 @@ class MthComposer(ui.column):
         self.on_queue_message = on_queue_message
         self.on_send_with_attachments = on_send_with_attachments
         self.on_export = on_export
+        self.on_voice_audio = on_voice_audio
+        self.stt_available = stt_available
+        self.is_recording = False
         self.last_submitted_attachments: list[MthAttachment] = []
 
         self.slash_commands = slash_commands or [
@@ -439,10 +444,29 @@ class MthComposer(ui.column):
                             .tooltip("Disable Plan Mode")
                         )
 
-                    # Right cluster: Context meter + Model & Effort + Stop + Ember Send
+                    # Right cluster: Context meter + Mic + Model & Effort + Stop + Ember Send
                     with ui.row().classes("items-center gap-1.5 flex-nowrap shrink-0"):
                         self.context_meter = MthContextMeter(
                             occupancy=self.context_occupancy
+                        )
+                        self.mic_btn = (
+                            ui.button(
+                                icon="mic",
+                                on_click=self._handle_mic_click,
+                            )
+                            .props("dense flat round size=sm")
+                            .classes("w-8 h-8 rounded-full mth-ink-secondary shrink-0")
+                            .tooltip(
+                                "Dictate via offline voice_io STT"
+                                if self.stt_available
+                                else "Voice STT unavailable (install voice_io)"
+                            )
+                        )
+                        if not self.stt_available:
+                            self.mic_btn.set_visibility(False)
+                        self.on(
+                            "mth-voice-audio",
+                            self._handle_voice_audio_event,
                         )
                         self._build_model_popover_button()
 
@@ -814,6 +838,80 @@ class MthComposer(ui.column):
     def set_placeholder(self, text: str) -> None:
         """Update textarea placeholder text dynamically."""
         self.input.props(f"placeholder={text!r}")
+
+    def set_voice_available(self, stt_available: bool) -> None:
+        """Show or hide the offline STT mic button based on host capability."""
+        self.stt_available = stt_available
+        self.mic_btn.set_visibility(stt_available)
+
+    def insert_draft(self, text: str) -> None:
+        """Insert transcribed speech text cleanly into the composer draft."""
+        snippet = text.strip()
+        if not snippet:
+            return
+        existing = self.input.value or ""
+        if not existing:
+            self.input.set_value(snippet)
+        elif existing.endswith((" ", "\n")):
+            self.input.set_value(f"{existing}{snippet}")
+        else:
+            self.input.set_value(f"{existing} {snippet}")
+
+    def set_recording(self, recording: bool) -> None:
+        """Update mic button recording visual state."""
+        self.is_recording = recording
+        self.mic_btn.props(f"icon={'stop_circle' if recording else 'mic'}")
+        self.mic_btn.classes(
+            replace="w-8 h-8 rounded-full shrink-0 "
+            + ("mth-ink-danger animate-pulse" if recording else "mth-ink-secondary")
+        )
+
+    def _handle_mic_click(self) -> None:
+        if not self.stt_available:
+            return
+        next_state = not self.is_recording
+        self.set_recording(next_state)
+        try:
+            if next_state:
+                ui.run_javascript(
+                    f"""
+                    (async () => {{
+                        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+                        const map = (window.__mthVoiceRecMap = window.__mthVoiceRecMap || {{}});
+                        const stream = await navigator.mediaDevices.getUserMedia({{audio: true}});
+                        const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(
+                            (t) => typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)
+                        ) || '';
+                        const rec = mime ? new MediaRecorder(stream, {{mimeType: mime}}) : new MediaRecorder(stream);
+                        const chunks = [];
+                        rec.ondataavailable = (e) => {{ if (e.data.size > 0) chunks.push(e.data); }};
+                        rec.onstop = async () => {{
+                            stream.getTracks().forEach(t => t.stop());
+                            const blob = new Blob(chunks, {{type: rec.mimeType || mime || 'audio/webm'}});
+                            const buf = await blob.arrayBuffer();
+                            const bytes = new Uint8Array(buf);
+                            let bin = '';
+                            for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                            emitEvent('mth-voice-audio', {{audioBase64: btoa(bin)}}, {self.id});
+                        }};
+                        map[String({self.id})] = rec;
+                        rec.start();
+                    }})();
+                    """
+                )
+            else:
+                ui.run_javascript(
+                    f"(() => {{ const rec = (window.__mthVoiceRecMap || {{}})[String({self.id})]; if (rec && rec.state !== 'inactive') rec.stop(); }})();"
+                )
+        except Exception:
+            pass
+
+    def _handle_voice_audio_event(self, e: Any) -> None:
+        self.set_recording(False)
+        args = getattr(e, "args", None)
+        audio_b64 = args.get("audioBase64") if isinstance(args, dict) else None
+        if isinstance(audio_b64, str) and audio_b64 and self.on_voice_audio is not None:
+            self.on_voice_audio(audio_b64)
 
     def _open_model_dialog(self) -> None:
         dialog = MthModelSelectDialog(
