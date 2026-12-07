@@ -1237,9 +1237,25 @@ class MthInspectorDrawer(ui.element):
             self._update_tab_visibility()
 
     def set_tab(self, tab: str) -> None:
-        """Switch active inspector tab ('diff', 'files', 'changes', 'terminal', 'browser', 'jobs')."""
+        """Switch active inspector tab and auto-refresh on-demand P1 panels."""
         self.active_tab = tab
         self._update_tab_visibility()
+        self._refresh_tab(tab)
+
+    def _refresh_tab(self, tab: str) -> None:
+        refresher_map: dict[str, tuple[bool, Callable[[], Any] | None]] = {
+            "forge": (
+                self.capabilities.github_forge or self.capabilities.worktrees,
+                self.on_refresh_forge,
+            ),
+            "timeline": (self.capabilities.timeline, self.on_refresh_timeline),
+            "inspector": (self.capabilities.inspector, self.on_refresh_inspector),
+        }
+        entry = refresher_map.get(tab)
+        if entry is not None:
+            enabled, callback = entry
+            if enabled and callback is not None:
+                callback()
 
     def set_capabilities(self, capabilities: MthCapabilities) -> None:
         """Apply live host capability flags and hide unavailable panels."""
