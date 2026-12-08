@@ -1301,16 +1301,24 @@ class ChatView(ui.element):
 
     def _on_prompt_change(self, val: str) -> None:
         self.input_text = val
-        if self.autocomplete_service and hasattr(
-            self.autocomplete_service, "process_input"
-        ):
-            self.autocomplete_service.process_input(val, len(val))
-        elif val.startswith("/") and not self.fastpick_open:
-            self.fastpick_open = True
-            self.render()
-        elif not val.startswith("/") and self.fastpick_open:
+        # Slash command fastpick: typing "/" opens the slash-command palette.
+        # This runs independently of the mention autocomplete service so that
+        # "/" always opens the fastpick even when an autocomplete service is
+        # present (app.py passes one in production).
+        if val.startswith("/"):
+            if not self.fastpick_open:
+                self.fastpick_open = True
+                self.render()
+        elif self.fastpick_open:
             self.fastpick_open = False
             self.render()
+        # Mention autocomplete (@ files/skills) is routed to the service.
+        if (
+            self.autocomplete_service
+            and hasattr(self.autocomplete_service, "process_input")
+            and not val.startswith("/")
+        ):
+            self.autocomplete_service.process_input(val, len(val))
 
     def _select_slash_command(self, cmd: str) -> None:
         self.input_text = f"{cmd} "

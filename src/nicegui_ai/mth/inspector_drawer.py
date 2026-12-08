@@ -817,6 +817,8 @@ class MthChangesPanel(ui.column):
                             ui.label(f"+{item.added_lines}").classes("mth-ink-pass")
                         if item.removed_lines > 0:
                             ui.label(f"-{item.removed_lines}").classes("mth-ink-danger")
+                        if item.diff_text:
+                            ui.label(item.diff_text).classes("mth-ink-muted")
 
     def set_changes(self, changes: list[MthDiffItem]) -> None:
         """Replace changed-files list and refresh UI."""
