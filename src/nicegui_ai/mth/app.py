@@ -1364,9 +1364,7 @@ class MthApp(ui.element):
         """Open the directory browser and persist the chosen workspace."""
         from pathlib import Path
 
-        start_path = Path(self.state.workspace_root)
-        if not start_path.exists() or not start_path.is_dir():
-            start_path = Path.cwd()
+        start_path = Path(self.state.workspace_root or ".")
         state: dict[str, Path] = {"current": start_path}
 
         with (
@@ -1499,7 +1497,9 @@ class MthApp(ui.element):
                 with ui.row().classes("items-center gap-1.5"):
                     ui.button(
                         "Home",
-                        on_click=lambda: _refresh_dirs(Path.home()),
+                        on_click=lambda: _refresh_dirs(
+                            Path(self.state.workspace_root or ".")
+                        ),
                     ).props("dense flat no-caps size=sm").classes(
                         "mth-btn-neutral px-3"
                     )
