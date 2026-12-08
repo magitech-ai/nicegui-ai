@@ -804,9 +804,7 @@ class MthSessionDrawer(ui.element):
 
     def _show_add_workspace_dialog(self) -> None:
         """DSH-parity interactive Directory Browser modal for adding/opening a workspace."""
-        start_path = Path(self.active_workspace)
-        if not start_path.exists() or not start_path.is_dir():
-            start_path = Path.cwd()
+        start_path = Path(self.active_workspace or ".")
         state: dict[str, Path] = {"current": start_path}
 
         with (
@@ -940,7 +938,9 @@ class MthSessionDrawer(ui.element):
                 with ui.row().classes("items-center gap-1.5"):
                     ui.button(
                         "Home",
-                        on_click=lambda: _refresh_dirs(Path.home()),
+                        on_click=lambda: _refresh_dirs(
+                            Path(self.active_workspace or ".")
+                        ),
                     ).props("dense flat no-caps size=sm").classes(
                         "mth-btn-neutral px-3"
                     )

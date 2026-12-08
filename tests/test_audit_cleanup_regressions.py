@@ -142,7 +142,7 @@ def test_capabilities_default_false_and_browser_external_btn_gated() -> None:
 
 
 def test_workspace_dialogs_use_host_callbacks() -> None:
-    """Workspace chooser and session drawer dialog route listing via on_list_dir."""
+    """Workspace chooser and session drawer dialog route listing/mkdir via host callbacks, not local Path I/O."""
     listed_paths: list[str] = []
     created_paths: list[str] = []
     with ui.column():
@@ -152,6 +152,9 @@ def test_workspace_dialogs_use_host_callbacks() -> None:
             ),
             on_create_dir=lambda path: created_paths.append(path),
         )
+        # Both dialogs must be wired to host callbacks (no local iterdir/mkdir/cwd/home).
+        assert app.on_list_dir is not None
+        assert app.on_create_dir is not None
         app._open_workspace_chooser()
         app.session_drawer._show_add_workspace_dialog()
     assert len(listed_paths) >= 2
