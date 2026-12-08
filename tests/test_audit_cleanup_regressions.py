@@ -180,3 +180,42 @@ def test_recommendation_fallback_routes_settings_and_nav() -> None:
         )
     assert settings_opened == [True]
     assert navs == ["plugins"]
+
+
+def test_session_drawer_plugin_nav_gated_by_capabilities() -> None:
+    """Built-in plugin nav entries (plugins/automations/liveshare) are hidden
+    unless the matching host capability is enabled, and reappear when enabled.
+
+    Covers the unwired capability gate: previously these controls were always
+    shown regardless of capabilities.
+    """
+    with ui.column():
+        app = MthApp()
+        drawer = app.session_drawer
+
+        # Default capabilities: all optional chrome hidden.
+        for pid in ("plugins", "automations", "liveshare"):
+            assert pid not in drawer._nav_rows
+
+        # Enable the capabilities; nav entries must be rebuilt and shown.
+        app.apply_capabilities(
+            MthCapabilities(
+                plugins=True,
+                automations=True,
+                liveshare=True,
+                browser=True,
+                terminal=True,
+                jobs=True,
+                github_forge=True,
+                worktrees=True,
+                timeline=True,
+                inspector=True,
+            )
+        )
+        for pid in ("plugins", "automations", "liveshare"):
+            assert pid in drawer._nav_rows
+
+        # Turning the capabilities off hides them again.
+        app.apply_capabilities(MthCapabilities())
+        for pid in ("plugins", "automations", "liveshare"):
+            assert pid not in drawer._nav_rows

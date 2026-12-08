@@ -401,6 +401,7 @@ class MthApp(ui.element):
                 collapsed=self.state.sidebar_collapsed,
                 active_workspace=self.state.workspace_root,
                 ui_plugins=self.ui_plugins.navigation(),
+                capabilities=self.state.capabilities,
                 on_select_session=self._handle_session_select,
                 on_new_session=self._handle_new_session,
                 on_pin_session=self._handle_pin_session,
@@ -812,9 +813,10 @@ class MthApp(ui.element):
         self._sync_header_chrome()
 
     def apply_capabilities(self, capabilities: MthCapabilities) -> None:
-        """Apply live host capability flags to the inspector and voice chrome."""
+        """Apply live host capability flags to the inspector, session drawer, and voice chrome."""
         self.state.capabilities = capabilities
         self.inspector_drawer.set_capabilities(capabilities)
+        self.session_drawer.set_capabilities(capabilities)
         self.composer.set_voice_available(capabilities.voice_stt)
         self.timeline.set_tts_available(capabilities.voice_tts)
 

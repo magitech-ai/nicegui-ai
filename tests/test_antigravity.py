@@ -240,6 +240,49 @@ def test_chat_view_and_composer_controls():
     assert len(cv.session.messages) == 0
 
 
+def test_slash_command_opens_fastpick_with_autocomplete_service():
+    """Typing "/" opens the slash-command fastpick even when an autocomplete
+    service is present.
+
+    Regression: ``_on_prompt_change`` used an ``if/elif`` chain that handed
+    every input to ``autocomplete_service.process_input`` first, so the
+    ``val.startswith("/")`` fastpick branch was never reached in production
+    (app.py passes an ``autocomplete_service``). Slash commands were thus
+    unwired: typing "/" never opened the command palette.
+    """
+    settings = create_default_settings()
+    sessions = create_default_sessions()
+
+    class StubAutocomplete:
+        def __init__(self) -> None:
+            self.is_open = False
+            self.processed: list[str] = []
+
+        def process_input(self, val: str, pos: int) -> None:
+            self.processed.append(val)
+
+    stub = StubAutocomplete()
+    cv = ChatView(
+        session=sessions[1],
+        all_sessions=sessions,
+        projects=settings.projects,
+        settings=settings,
+        autocomplete_service=stub,
+        on_send_message=lambda txt, _: None,
+    )
+    assert cv.fastpick_open is False
+
+    # "/" must open the slash-command palette regardless of the service.
+    cv._on_prompt_change("/goal")
+    assert cv.fastpick_open is True
+    assert cv.input_text == "/goal"
+
+    # Non-slash input closes the fastpick and still routes to the service.
+    cv._on_prompt_change("hello")
+    assert cv.fastpick_open is False
+    assert stub.processed == ["hello"]
+
+
 def test_settings_modal_all_screens():
     settings = create_default_settings()
     skills = create_default_skills()

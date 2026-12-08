@@ -29,9 +29,9 @@ from nicegui_ai.gallery import gallery_page
 from nicegui_ai.mth.command_picker import MthCommandFastpicker
 from nicegui_ai.mth.composer import MthComposer
 from nicegui_ai.mth.context_meter import MthContextMeter
-from nicegui_ai.mth.inspector_drawer import MthInspectorDrawer
+from nicegui_ai.mth.inspector_drawer import MthChangesPanel, MthInspectorDrawer
 from nicegui_ai.mth.session_drawer import MthSessionDrawer
-from nicegui_ai.mth.state import MthAppState, MthSession
+from nicegui_ai.mth.state import MthAppState, MthDiffItem, MthSession
 from nicegui_ai.mth.stats_pills import MthStatsPills
 from nicegui_ai.mth.timeline import MthTimeline
 from nicegui_ai.mth.tool_card import MthToolCallItem, MthToolCard
@@ -274,3 +274,37 @@ def test_gallery_page():
 
 def test_demo_page():
     assert callable(demo_page)
+
+
+def test_mth_changes_panel_preserves_diff_text():
+    """Changes tab preserves the diff_text carried on each MthDiffItem.
+
+    The watcher frames returned by workspace.changes have no line counts, so
+    the change description (kind + version) is the only meaningful per-item
+    text; the Changes tab schema must carry and display it.
+    """
+    items = [
+        MthDiffItem(file_path="a.py", diff_text="present (version 1)"),
+        MthDiffItem(file_path="b.py", diff_text="absent"),
+        MthDiffItem(file_path="c.py", added_lines=3, removed_lines=1),
+    ]
+    panel = MthChangesPanel(changes=items)
+    assert [it.file_path for it in panel.changes] == ["a.py", "b.py", "c.py"]
+    assert panel.changes[0].diff_text == "present (version 1)"
+    assert panel.changes[1].diff_text == "absent"
+    assert panel.changes[2].diff_text == ""
+
+    # Refresh swaps in new items while preserving diff_text.
+    panel.set_changes([MthDiffItem(file_path="d.py", diff_text="present (version 2)")])
+    assert len(panel.changes) == 1
+    assert panel.changes[0].diff_text == "present (version 2)"
+
+
+def test_mth_inspector_drawer_update_changes_propagates_diff_text():
+    """Inspector Drawer.update_changes delegates to the Changes panel."""
+    drawer = MthInspectorDrawer()
+    drawer.update_changes(
+        [MthDiffItem(file_path="x.py", diff_text="present (version 5)")]
+    )
+    assert len(drawer.changes_panel.changes) == 1
+    assert drawer.changes_panel.changes[0].diff_text == "present (version 5)"

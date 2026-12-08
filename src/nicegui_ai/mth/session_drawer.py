@@ -10,7 +10,15 @@ from nicegui import ui
 
 from .brand import spark_lockup_html, spark_mark_html
 from .plugins import MthUiPlugin
-from .state import MthSession, format_relative_time
+from .state import MthCapabilities, MthSession, format_relative_time
+
+#: Built-in navigation plugin ids gated behind host capability flags.
+#: External plugins (not in this map) are never capability-gated and always show.
+_PLUGIN_CAPABILITY: dict[str, str] = {
+    "plugins": "plugins",
+    "automations": "automations",
+    "liveshare": "liveshare",
+}
 
 
 class MthSessionRow(ui.row):
@@ -234,6 +242,7 @@ class MthSessionDrawer(ui.element):
         on_list_dir: Callable[[str], Any] | None = None,
         on_create_dir: Callable[[str], Any] | None = None,
         connection_status: str = "connected",
+        capabilities: MthCapabilities | None = None,
     ) -> None:
         super().__init__("aside")
         self.sessions = sessions
@@ -242,6 +251,7 @@ class MthSessionDrawer(ui.element):
         self.active_workspace = active_workspace
         self.active_view = active_view
         self.ui_plugins = ui_plugins or []
+        self.capabilities = capabilities or MthCapabilities()
         self.on_select_session = on_select_session
         self.on_new_session = on_new_session
         self.on_pin_session = on_pin_session
@@ -274,6 +284,22 @@ class MthSessionDrawer(ui.element):
         self.classes(
             replace=f"{width_cls} h-screen h-full mth-sidebar border-r mth-border-seam flex flex-col justify-between shrink-0 transition-all duration-150 overflow-hidden select-none"
         )
+
+    def _plugin_enabled(self, plugin: MthUiPlugin) -> bool:
+        """A built-in nav entry shows only when its host capability is enabled.
+
+        External plugins (not in :data:`_PLUGIN_CAPABILITY`) are never
+        capability-gated and always show.
+        """
+        capability = _PLUGIN_CAPABILITY.get(plugin.id)
+        if capability is None:
+            return True
+        return bool(getattr(self.capabilities, capability, False))
+
+    def set_capabilities(self, capabilities: MthCapabilities) -> None:
+        """Apply live host capability flags and rebuild gated nav chrome."""
+        self.capabilities = capabilities
+        self._build_ui()
 
     def _build_ui(self) -> None:
         self._nav_rows: dict[str, Any] = {}
@@ -312,6 +338,8 @@ class MthSessionDrawer(ui.element):
             if self.on_navigate is not None:
                 for plugin in self.ui_plugins:
                     if plugin.section != "primary":
+                        continue
+                    if not self._plugin_enabled(plugin):
                         continue
                     ui.button(
                         icon=plugin.icon,
@@ -392,6 +420,8 @@ class MthSessionDrawer(ui.element):
                     for plugin in self.ui_plugins:
                         if plugin.section != "primary":
                             continue
+                        if not self._plugin_enabled(plugin):
+                            continue
                         is_curr = self.active_view == plugin.id
                         nav_cls = (
                             "mth-row-selected mth-ink-primary border"
@@ -419,6 +449,8 @@ class MthSessionDrawer(ui.element):
                     )
                     for plugin in self.ui_plugins:
                         if plugin.section == "more":
+                            if not self._plugin_enabled(plugin):
+                                continue
                             self._nav_rows[plugin.id] = more_row
                     with more_row:
                         with ui.row().classes("items-center gap-2.5"):
@@ -430,6 +462,8 @@ class MthSessionDrawer(ui.element):
                         ):
                             for plugin in self.ui_plugins:
                                 if plugin.section != "more":
+                                    continue
+                                if not self._plugin_enabled(plugin):
                                     continue
                                 ui.menu_item(
                                     plugin.title,
