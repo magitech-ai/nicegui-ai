@@ -66,7 +66,9 @@ def test_light_palette_keys_off_html_attribute_not_quasar_default_class() -> Non
     """
     from nicegui_ai.mth.theme import MTH_THEME_CSS
 
-    light_block = MTH_THEME_CSS.split("/* Explicit Light Theme Override")[1].split("}")[0]
+    light_block = MTH_THEME_CSS.split("/* Explicit Light Theme Override")[1].split("}")[
+        0
+    ]
     assert 'html[data-ds-dark-theme="false"]' in light_block
     assert "body.body--light" not in light_block
 
