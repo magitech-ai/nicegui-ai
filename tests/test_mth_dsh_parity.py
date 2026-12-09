@@ -56,6 +56,44 @@ def test_theme_modes_and_font_sizes() -> None:
         apply_font_sizes(4, 99, 100)
 
 
+def test_light_palette_keys_off_html_attribute_not_quasar_default_class() -> None:
+    """First paint must not depend on post-load JS toggling body classes.
+
+    Quasar/NiceGUI server-renders ``body--light`` by default, so keying the
+    light palette off ``body.body--light`` made every page paint light until
+    the websocket-delivered ``run_javascript`` flipped it to dark — the root
+    shell (heavy page, slow socket) stayed light while /plugins went dark.
+    """
+    from nicegui_ai.mth.theme import MTH_THEME_CSS
+
+    light_block = MTH_THEME_CSS.split("/* Explicit Light Theme Override")[1].split("}")[
+        0
+    ]
+    assert 'html[data-ds-dark-theme="false"]' in light_block
+    assert "body.body--light" not in light_block
+
+
+def test_first_paint_theme_script_per_mode() -> None:
+    """setup_mth_theme must inject a blocking head script applying the mode
+    to <html> before <body> exists, per mode (dark/light/system)."""
+    from nicegui_ai.mth.theme import _first_paint_theme_script
+
+    dark = _first_paint_theme_script("dark")
+    assert dark.startswith("<script>")
+    assert "document.documentElement" in dark
+    assert "data-ds-dark-theme" in dark
+    assert "var d=true" in dark
+
+    light = _first_paint_theme_script("light")
+    assert "var d=false" in light
+
+    system = _first_paint_theme_script("system")
+    assert "prefers-color-scheme: dark" in system
+
+    unknown = _first_paint_theme_script("unknown")
+    assert "var d=true" in unknown
+
+
 def test_diff_preview_renders_lines_wrap_and_markdown() -> None:
     """Verify MthDiffPreview renders unified diff lines, wrap toggle, and Markdown preview."""
     with ui.column():
