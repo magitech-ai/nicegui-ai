@@ -372,7 +372,7 @@ def test_approval_modal():
 def test_package_version():
     import nicegui_ai
 
-    assert nicegui_ai.__version__ == "0.2.0"
+    assert nicegui_ai.__version__ == "0.4.0"
 
 
 def test_examples_importable():
