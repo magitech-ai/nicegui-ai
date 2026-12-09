@@ -67,7 +67,10 @@ MTH_THEME_CSS = """
 }
 
 /* Explicit Light Theme Override (Warm Alabaster Paper) */
-body.body--light,
+/* Keyed off the html/body data attribute set by the first-paint script in
+   setup_mth_theme — NOT Quasar's server-rendered default light body class,
+   which would paint every page light until post-load JS ran. */
+html[data-ds-dark-theme="false"],
 body[data-ds-dark-theme="false"],
 body[data-theme="light"] {
   --mg-surface-canvas: #F7F4EE;
@@ -428,10 +431,49 @@ def apply_font_sizes(
         pass
 
 
+def _first_paint_theme_script(mode: str) -> str:
+    """Blocking inline <head> script applying the theme mode before first paint.
+
+    ``apply_theme_mode`` delivers JS over the NiceGUI websocket after load;
+    until it lands, Quasar's server-rendered ``body--light`` default painted
+    pages in the light palette (the heavy root shell stayed light while the
+    lighter /plugins page flipped dark). This script runs synchronously in
+    <head>: it stamps the mode on <html> (which exists already, so the CSS
+    variables are correct for the very first paint) and mirrors it onto
+    <body> via DOMContentLoaded. Unknown modes fall back to dark, matching
+    ``apply_theme_mode``.
+    """
+    if mode == "system":
+        expr = (
+            "window.matchMedia && "
+            "window.matchMedia('(prefers-color-scheme: dark)').matches"
+        )
+    elif mode == "light":
+        expr = "false"
+    else:
+        expr = "true"
+    return (
+        "<script>"
+        f"(function(){{var d={expr};"
+        "var h=document.documentElement;"
+        "h.setAttribute('data-ds-dark-theme', d?'true':'false');"
+        "function applyBody(b){if(!b)return;"
+        "b.setAttribute('data-ds-dark-theme', d?'true':'false');"
+        "b.classList.toggle('body--dark', d);"
+        "b.classList.toggle('body--light', !d);}"
+        "applyBody(document.body);"
+        "if(!document.body){document.addEventListener('DOMContentLoaded',"
+        "function(){applyBody(document.body);});}"
+        "})();"
+        "</script>"
+    )
+
+
 def setup_mth_theme(mode: str = "dark") -> None:
     """Inject Magitech (01 · Spark) + DSH-parity CSS, favicon, and active theme mode."""
     apply_theme_mode(mode)
     ui.add_head_html(
         f'<link rel="icon" type="image/svg+xml" href="{favicon_data_url()}" />'
-        f"<style>{MTH_THEME_CSS}</style>"
+        + _first_paint_theme_script(mode)
+        + f"<style>{MTH_THEME_CSS}</style>"
     )
