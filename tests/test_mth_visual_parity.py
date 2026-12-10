@@ -286,6 +286,32 @@ def test_draft_session_row_hides_relative_time() -> None:
     assert draft.draft is False
 
 
+def test_more_row_stays_highlighted_for_any_more_section_view() -> None:
+    """All more-section plugins share the More row; any of them active keeps
+    it selected (per-id toggling used to let the last id clear it)."""
+    plugins = [
+        MthUiPlugin("plugins", "Plugins", "extension", _noop_render),
+        MthUiPlugin("workflow", "Workflow", "account_tree", _noop_render, "more"),
+        MthUiPlugin("liveshare", "Liveshare", "share", _noop_render, "more"),
+    ]
+    with ui.column():
+        drawer = MthSessionDrawer(
+            sessions=[MthSession(id="s0", title="Session 0")],
+            ui_plugins=plugins,
+            capabilities=MthCapabilities(plugins=True, liveshare=True),
+            on_navigate=lambda _target: None,
+        )
+    more_row = drawer._nav_rows["liveshare"]
+    assert drawer._nav_rows["workflow"] is more_row
+
+    drawer.set_active_view("workflow")
+    assert "mth-row-selected" in more_row.classes
+
+    drawer.set_active_view("plugins")
+    assert "mth-row-selected" not in more_row.classes
+    assert "mth-row-selected" in drawer._nav_rows["plugins"].classes
+
+
 def test_theme_brands_connection_popup() -> None:
     assert ".nicegui-error-popup" in MTH_THEME_CSS
     assert "--mg-surface-elevated" in MTH_THEME_CSS
