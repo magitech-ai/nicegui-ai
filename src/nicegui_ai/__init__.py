@@ -49,7 +49,7 @@ from nicegui_ai.thread import AiThread
 from nicegui_ai.tool_call import ToolCallCard
 from nicegui_ai.voice_pill import VoicePill
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 # Importing the package installs its icon set for every NiceGUI app in the process.
 install_coolicons()
