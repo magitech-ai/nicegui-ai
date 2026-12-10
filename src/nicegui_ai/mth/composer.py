@@ -7,7 +7,6 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-import nicegui
 from nicegui import ui
 
 from .command_picker import DEFAULT_COMMANDS
@@ -215,6 +214,10 @@ ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
 }
 
 
+#: DSH composer placeholder copy (ui-conversation parity).
+DEFAULT_PLACEHOLDER = "Describe what you want to build, / commands, @ files or sessions"
+
+
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""
 
@@ -237,7 +240,7 @@ class MthComposer(ui.column):
         on_voice_audio: Callable[[str], Any] | None = None,
         stt_available: bool = False,
         slash_commands: list[str] | None = None,
-        placeholder: str = "Ask anything, / for commands, @ for files...",
+        placeholder: str = DEFAULT_PLACEHOLDER,
         metrics: MthSessionStats | None = None,
         current_model: str = "",
         available_models: list[MthModelOption] | None = None,
@@ -254,6 +257,9 @@ class MthComposer(ui.column):
         self.on_preset_change = on_preset_change
         self.agent_preset = agent_preset
         self.agent_presets: list[dict[str, Any]] = list(agent_presets or [])
+        # DSH seats the preset above the box (hero/new-session screen), so the
+        # composer row renders no preset chip; the roster still drives state.
+        self.preset_btn: Any = None
         self.on_plan_toggle = on_plan_toggle
         self.on_teamwork_toggle = on_teamwork_toggle
         self.on_attachment_add = on_attachment_add
@@ -418,7 +424,6 @@ class MthComposer(ui.column):
                                 )
 
                         self._build_permission_dropdown()
-                        self._build_preset_dropdown()
 
                         # Active Plan chip: hidden when inactive, shown cleanly as removable pill when ON
                         self.plan_btn = (
@@ -493,58 +498,19 @@ class MthComposer(ui.column):
     def set_agent_presets(
         self, presets: list[dict[str, Any]], *, current: str | None = None
     ) -> None:
-        """Render the host preset roster and current selection."""
+        """Store the host preset roster and current selection (state only).
+
+        DSH renders no preset chip in the composer row — the preset seat
+        lives above the box on the new-session screen — so this updates the
+        roster that prompt submission reads, without building chrome.
+        """
         if presets:
             self.agent_presets = list(presets)
         if current is not None:
             self.agent_preset = current
-        self._render_preset_menu()
-
-    def _preset_label(self, value: str) -> str:
-        for row in self.agent_presets:
-            if str(row.get("id", "")) == value:
-                return str(row.get("name") or value)
-        return value or "Preset"
-
-    def _build_preset_dropdown(self) -> None:
-        self.preset_btn = (
-            ui.button(self._preset_label(self.agent_preset), icon="tune")
-            .props("dense flat no-caps size=xs")
-            .classes(
-                "px-2.5 py-1 rounded-xl text-xs font-medium mth-ink-secondary mth-row-hover border mth-border-seam whitespace-nowrap shrink-0"
-            )
-            .tooltip("Agent preset")
-        )
-        self._render_preset_menu()
-
-    def _render_preset_menu(self) -> None:
-        if not nicegui.context.slot_stack:
-            return  # UI elements can only be built inside a client slot
-        self.preset_btn.set_text(self._preset_label(self.agent_preset))
-        self.preset_btn.clear()
-        with self.preset_btn:
-            with ui.menu().classes("mth-menu-surface p-1.5 min-w-[200px]"):
-                for row in self.agent_presets:
-                    preset_id = str(row.get("id", ""))
-                    if not preset_id:
-                        continue
-                    with ui.menu_item(
-                        on_click=lambda _, value=preset_id: self._select_preset(value)
-                    ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
-                        with ui.row().classes(
-                            "w-full items-center justify-between gap-2"
-                        ):
-                            ui.label(str(row.get("name") or preset_id)).classes(
-                                "mth-ink-primary font-medium"
-                                if self.agent_preset == preset_id
-                                else "mth-ink-secondary"
-                            )
-                            if self.agent_preset == preset_id:
-                                ui.icon("check", size="14px").classes("mth-ink-accent")
 
     def _select_preset(self, preset_id: str) -> None:
         self.agent_preset = preset_id
-        self._render_preset_menu()
         if self.on_preset_change is not None:
             self.on_preset_change(preset_id)
 
@@ -580,8 +546,16 @@ class MthComposer(ui.column):
     def _permission_label(self, value: str) -> str:
         for option in self._permission_options:
             if str(option.get("value", "")) == value:
+                name = option.get("name") or option.get("label") or option.get("title")
+                # A host name equal to the wire value is not a display name
+                # (magimoire catalogs send name="workspace-write").
+                if name and str(name) != value:
+                    return str(name)
+                break
+        for option in DEFAULT_PERMISSION_OPTIONS:
+            if str(option.get("value", "")) == value:
                 return str(option.get("name") or value)
-        return value
+        return value.replace("-", " ").title()
 
     def _render_permission_menu(self) -> None:
         """Rebuild the dropdown label and menu rows from the current options."""
@@ -593,7 +567,7 @@ class MthComposer(ui.column):
     def _render_permission_menu_items(self) -> None:
         for option in self._permission_options:
             value = str(option.get("value", ""))
-            label = str(option.get("name") or value)
+            label = self._permission_label(value)
             with ui.menu_item(
                 on_click=lambda _, v=value: self._request_permission_change(v)
             ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):

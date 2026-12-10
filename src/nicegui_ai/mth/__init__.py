@@ -14,7 +14,9 @@ from .brand import (
     SPARK_EYE_PATH,
     SPARK_MARK_SVG,
     SPARK_SOLAR_PATH,
+    build_chip_html,
     favicon_data_url,
+    installed_build_version,
     spark_lockup_html,
     spark_mark_html,
 )
@@ -62,6 +64,7 @@ from .state import (
     format_clock_time,
     format_relative_time,
     format_tokens,
+    workspace_display_name,
 )
 from .stats_pills import MthStatsPills, format_duration
 from .stats_view import MthStatsView
@@ -179,11 +182,14 @@ __all__ = [
     "create_tool_card",
     "discover_mth_ui_bundles",
     "extract_action_card_blocks",
+    "build_chip_html",
     "favicon_data_url",
+    "installed_build_version",
     "format_clock_time",
     "format_duration",
     "format_relative_time",
     "format_tokens",
+    "workspace_display_name",
     "generate_unified_diff",
     "setup_mth_theme",
     "spark_lockup_html",

@@ -21,6 +21,7 @@ from .state import (
     MthTurnItem,
     ToolExecutionStatus,
     format_clock_time,
+    workspace_display_name,
 )
 from .tool_card import MthToolCard, create_tool_card
 
@@ -1022,7 +1023,7 @@ class MthTimeline(ui.element):
                         ui.icon("folder_open", size="15px").style(
                             "color: var(--mg-accent-solar-text);"
                         )
-                        ui.label(self.workspace_name).classes(
+                        ui.label(workspace_display_name(self.workspace_name)).classes(
                             "mth-ink-primary font-medium"
                         )
                         ui.icon("keyboard_arrow_down", size="15px").classes(
