@@ -8,7 +8,7 @@ from typing import Any
 from nicegui import ui
 
 from .brand import PRODUCT_NAME
-from .composer import MthComposer
+from .composer import ACTIVE_PLACEHOLDER, DEFAULT_PLACEHOLDER, MthComposer
 from .inspector_drawer import MthInspectorDrawer
 from .plugins import BUILTIN_UI_PLUGINS, MthUiPlugin, MthUiPluginRegistry
 from .session_drawer import MthSessionDrawer
@@ -275,7 +275,8 @@ class MthApp(ui.element):
         on_list_dir: Callable[[str], Any] | None = None,
         on_create_dir: Callable[[str], Any] | None = None,
         on_recommendation_action: Callable[[MthRecommendationItem], Any] | None = None,
-        on_profile_change: Callable[[str], Any] | None = None,
+        on_copy_session_markdown: Callable[[], Any] | None = None,
+        on_open_in_app: Callable[[str], Any] | None = None,
         on_read_file: Callable[[str], Any] | None = None,
         on_export_session: Callable[[], Any] | None = None,
         on_action_card_act: Callable[[str, str], Any] | None = None,
@@ -388,7 +389,9 @@ class MthApp(ui.element):
         self.on_feedback = on_feedback
         self.on_create_dir = on_create_dir
         self.on_recommendation_action = on_recommendation_action
-        self.on_profile_change = on_profile_change
+        self.on_copy_session_markdown = on_copy_session_markdown
+        self.on_open_in_app = on_open_in_app
+        self.open_in_apps: list[dict[str, Any]] = []
         self.shell_view = "conversation"
         self.build_version = build_version
 
@@ -482,30 +485,6 @@ class MthApp(ui.element):
                                     "text-[11px] mth-font-mono mth-ink-secondary mth-row-hover mth-recessed rounded-lg px-2 shrink-0"
                                 )
                             )
-                            profile_options = list(self.state.profiles) or [
-                                self.state.active_profile
-                            ]
-                            self.profile_select = (
-                                ui.select(
-                                    options=profile_options,
-                                    value=(
-                                        self.state.active_profile
-                                        if self.state.active_profile in profile_options
-                                        else profile_options[0]
-                                    ),
-                                    on_change=lambda e: self._handle_profile_change(
-                                        e.value
-                                    ),
-                                )
-                                .props("dense borderless options-dense")
-                                .classes(
-                                    "text-[11px] mth-ink-secondary mth-recessed rounded-lg px-2"
-                                )
-                            )
-                            self.profile_select.set_visibility(
-                                len(self.state.profiles) > 1
-                            )
-
                         # Right cluster (DSH active-header order): Session Panel,
                         # More actions, Open right sidebar. Background jobs live
                         # inside the Session Panel / inspector, not the header.
@@ -554,6 +533,24 @@ class MthApp(ui.element):
                                     ).classes(
                                         "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
                                     )
+                                    if self.on_copy_session_markdown is not None:
+                                        ui.menu_item(
+                                            "Copy Session as Markdown",
+                                            on_click=self._handle_copy_session_markdown,
+                                        ).classes(
+                                            "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
+                                        )
+                                    self._open_in_slot = ui.column().classes(
+                                        "w-full gap-0"
+                                    )
+                                    self._render_open_in_slot()
+                                    if self.on_feedback is not None:
+                                        ui.menu_item(
+                                            "Feedback",
+                                            on_click=self._open_feedback_dialog,
+                                        ).classes(
+                                            "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
+                                        )
                                     if self.on_navigate is not None:
                                         nav_cb = self.on_navigate
                                         ui.separator().classes("my-1 opacity-30")
@@ -635,14 +632,14 @@ class MthApp(ui.element):
                         on_open_deliverable=self._handle_open_deliverable,
                         on_starter_prompt=self._handle_send,
                         on_select_workspace=lambda ws: self._handle_new_session(ws),
-                        on_select_profile=self._handle_profile_change,
+                        on_select_preset=self._handle_preset_change,
                         on_retry_turn=self._handle_retry_turn,
                         on_action_card_act=self.on_action_card_act,
                         on_read_aloud=self.on_read_aloud,
                         on_quote_turn=self._handle_quote_turn,
                         tts_available=self.state.capabilities.voice_tts,
                         workspace_name=self.state.workspace_root,
-                        active_profile=self.state.active_profile,
+                        agent_preset=self.state.agent_preset,
                         work_details_mode=self.state.work_details_mode,
                     )
                     self.trajectory_view = MthTrajectoryView()
@@ -733,6 +730,13 @@ class MthApp(ui.element):
         self.session_panel_btn.set_visibility(has_turns)
         self.more_menu_btn.set_visibility(has_turns)
         self.view_tabs_row.set_visibility(has_turns and self.state.coding_tools)
+        # DSH composer hint copy switches hero -> active once turns exist
+        # (a host-customized placeholder outside the two DSH strings is kept).
+        current_placeholder = self.composer.input._props.get("placeholder")
+        if current_placeholder in (DEFAULT_PLACEHOLDER, ACTIVE_PLACEHOLDER):
+            self.composer.set_placeholder(
+                ACTIVE_PLACEHOLDER if has_turns else DEFAULT_PLACEHOLDER
+            )
         centered_hero = (not has_turns) and (self.state.active_view == "chat")
         self.timeline.set_centered_empty_mode(centered_hero)
         self.conversation_body.classes(
@@ -1282,13 +1286,16 @@ class MthApp(ui.element):
     def set_agent_presets(
         self, presets: list[dict[str, Any]], *, current: str | None = None
     ) -> None:
-        """Apply the host preset roster to the composer."""
+        """Apply the host preset roster to the composer and the hero seat."""
         if current is not None:
             self.state.agent_preset = current
         self.composer.set_agent_presets(presets, current=self.state.agent_preset)
+        self.timeline.set_agent_presets(presets, current=self.state.agent_preset)
 
     def _handle_preset_change(self, preset: str) -> None:
         self.state.agent_preset = preset
+        self.timeline.agent_preset = preset
+        self.composer.agent_preset = preset
         if self.on_preset_change is not None:
             self.on_preset_change(preset)
 
@@ -1301,15 +1308,6 @@ class MthApp(ui.element):
         self.state.plan_mode = plan_mode
         if self.on_plan_toggle:
             self.on_plan_toggle(plan_mode)
-
-    def _handle_profile_change(self, new_profile: str) -> None:
-        self.state.active_profile = new_profile
-        self.timeline.active_profile = new_profile
-        active = self.state.get_active_session()
-        if not active or not active.turns:
-            self.timeline.render_session(active)
-        if self.on_profile_change is not None:
-            self.on_profile_change(new_profile)
 
     def _status_label_and_ink(self, sess: MthSession) -> tuple[str, str]:
         return {
@@ -1656,6 +1654,146 @@ class MthApp(ui.element):
         """Export the active session trace through the host callback."""
         if self.on_export_session is not None:
             self.on_export_session()
+
+    def _handle_copy_session_markdown(self) -> None:
+        """Ask the host to copy the active session transcript as Markdown."""
+        if self.on_copy_session_markdown is not None:
+            self.on_copy_session_markdown()
+
+    def set_open_in_apps(self, apps: list[dict[str, Any]]) -> None:
+        """Swap in the host-detected Open-in applications and rebuild the slot."""
+        self.open_in_apps = list(apps)
+        self._render_open_in_slot()
+
+    def _render_open_in_slot(self) -> None:
+        """Render the Open-in submenu (absent entirely without host apps)."""
+        slot = getattr(self, "_open_in_slot", None)
+        if slot is None:
+            return
+        slot.clear()
+        valid_apps = [app for app in self.open_in_apps if str(app.get("id", ""))]
+        if not valid_apps:
+            return
+        with slot:
+            with ui.menu_item(auto_close=False).classes(
+                "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
+            ):
+                with ui.row().classes(
+                    "w-full items-center justify-between gap-3 text-xs"
+                ):
+                    ui.label("Open in").classes("mth-ink-primary")
+                    ui.icon("chevron_right", size="15px").classes("mth-ink-muted")
+                with ui.menu().classes("mth-menu-surface p-1.5 min-w-[180px]"):
+                    for app in valid_apps:
+                        app_id = str(app.get("id", ""))
+                        if not app_id:
+                            continue
+                        ui.menu_item(
+                            str(app.get("label") or app_id),
+                            on_click=lambda _e=None, aid=app_id: (
+                                self._handle_open_in_app(aid)
+                            ),
+                        ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg")
+
+    def _handle_open_in_app(self, app_id: str) -> None:
+        """Open the session directory in a host application via callback."""
+        if self.on_open_in_app is not None:
+            self.on_open_in_app(app_id)
+
+    def _open_feedback_dialog(self) -> None:
+        """Open the session-level Feedback dialog (DSH More-actions entry).
+
+        Mirrors the per-turn feedback dialog: rating picks the category set;
+        submit delivers ``rating:categories:note`` with an empty turn id (the
+        host records feedback against the live session).
+        """
+        if self.on_feedback is None:
+            return
+        on_feedback = self.on_feedback
+        rating_state: dict[str, str] = {"rating": "like"}
+        chosen: list[str] = []
+        with (
+            ui.dialog() as dlg,
+            ui.card().classes(
+                "w-[360px] max-w-[92vw] mth-elevated p-4 rounded-2xl gap-3"
+            ),
+        ):
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Feedback").classes("text-xs font-semibold mth-ink-primary")
+                ui.button(icon="close", on_click=dlg.close).props(
+                    "dense flat round size=xs"
+                ).classes("mth-ink-muted")
+
+            def _categories() -> tuple[str, ...]:
+                return (
+                    ("Helpful", "Accurate", "Clear")
+                    if rating_state["rating"] == "like"
+                    else ("Inaccurate", "Incomplete", "Off-topic", "Too slow")
+                )
+
+            chips_col = ui.column().classes("w-full gap-1.5")
+
+            def _render_chips() -> None:
+                chips_col.clear()
+                with chips_col:
+                    with ui.row().classes("w-full gap-1.5 flex-wrap"):
+                        for cat in _categories():
+
+                            def _pick(c: str = cat) -> None:
+                                if c in chosen:
+                                    chosen.remove(c)
+                                else:
+                                    chosen.append(c)
+                                _render_chips()
+
+                            active = cat in chosen
+                            ui.button(cat, on_click=_pick).props(
+                                "dense flat no-caps size=xs"
+                            ).classes(
+                                "mth-btn-neutral px-2.5 py-1 text-[11px]"
+                                + (" mth-ink-accent" if active else "")
+                            )
+
+            def _set_rating(value: str) -> None:
+                rating_state["rating"] = value
+                chosen.clear()
+                _render_chips()
+
+            with ui.row().classes("w-full gap-1.5"):
+                ui.button(
+                    "Positive",
+                    on_click=lambda: _set_rating("like"),
+                ).props("dense flat no-caps size=xs").classes(
+                    "mth-btn-neutral px-2.5 py-1 text-[11px]"
+                )
+                ui.button(
+                    "Negative",
+                    on_click=lambda: _set_rating("dislike"),
+                ).props("dense flat no-caps size=xs").classes(
+                    "mth-btn-neutral px-2.5 py-1 text-[11px]"
+                )
+            _render_chips()
+            note_in = (
+                ui.input(placeholder="Optional note...")
+                .props("dense outlined")
+                .classes("w-full text-xs")
+            )
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Skip", on_click=dlg.close).props(
+                    "dense flat no-caps size=sm"
+                ).classes("mth-ink-secondary")
+
+                def _send() -> None:
+                    note_text = str(note_in.value or "").strip()
+                    detail = f"{rating_state['rating']}:{','.join(chosen)}:{note_text}"
+                    if chosen or note_text:
+                        on_feedback("", detail)
+                    dlg.close()
+
+                ui.button("Submit", on_click=_send).props(
+                    "dense unelevated no-caps size=sm"
+                ).classes("mth-btn-accent px-3")
+        dlg.open()
 
     def _trigger_recommendation(self, rec: MthRecommendationItem) -> None:
         if not rec.action:

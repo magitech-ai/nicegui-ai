@@ -26,13 +26,6 @@ from .state import (
 )
 from .tool_card import MthToolCard, create_tool_card
 
-DEFAULT_MODE_CARDS: tuple[tuple[str, str, str], ...] = (
-    ("standard", "Standard", "Balanced coding and general agent profile"),
-    ("code", "Code", "Full coding tools, diff review, and trajectory enabled"),
-    ("research", "Research", "Read-heavy analysis with web and workspace tools"),
-    ("minimal", "Minimal", "Lightweight session with minimal tool surface"),
-)
-
 _SECRET_PATTERN = re.compile(
     r"\b(?:sk-[A-Za-z0-9_\-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_\-]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16})\b"
 )
@@ -1058,14 +1051,15 @@ class MthTimeline(ui.element):
         on_open_deliverable: Callable[[MthDeliverableItem], Any] | None = None,
         on_starter_prompt: Callable[[str], Any] | None = None,
         on_select_workspace: Callable[[str], Any] | None = None,
-        on_select_profile: Callable[[str], Any] | None = None,
+        on_select_preset: Callable[[str], Any] | None = None,
         on_retry_turn: Callable[[str], Any] | None = None,
         on_action_card_act: Callable[[str, str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
         on_quote_turn: Callable[[str], Any] | None = None,
         tts_available: bool = False,
         workspace_name: str = "default",
-        active_profile: str = "standard",
+        agent_preset: str = "",
+        agent_presets: list[dict[str, Any]] | None = None,
         available_workspaces: list[str] | None = None,
         work_details_mode: str = "standard",
     ) -> None:
@@ -1076,14 +1070,15 @@ class MthTimeline(ui.element):
         self.on_open_deliverable = on_open_deliverable
         self.on_starter_prompt = on_starter_prompt
         self.on_select_workspace = on_select_workspace
-        self.on_select_profile = on_select_profile
+        self.on_select_preset = on_select_preset
         self.on_retry_turn = on_retry_turn
         self.on_action_card_act = on_action_card_act
         self.on_read_aloud = on_read_aloud
         self.on_quote_turn = on_quote_turn
         self.tts_available = tts_available
         self.workspace_name = workspace_name
-        self.active_profile = active_profile
+        self.agent_preset = agent_preset
+        self.agent_presets: list[dict[str, Any]] = list(agent_presets or [])
         self.available_workspaces = list(available_workspaces or [workspace_name])
         self.work_details_mode = work_details_mode
         self.classes("w-full flex-grow relative overflow-hidden flex flex-col")
@@ -1198,59 +1193,99 @@ class MthTimeline(ui.element):
                                                 "mth-ink-accent"
                                             )
 
-                    mode_titles = {
-                        "default": "Standard",
-                        **{key: title for key, title, _ in DEFAULT_MODE_CARDS},
-                    }
-                    current_mode_title = mode_titles.get(
-                        self.active_profile, self.active_profile.title()
-                    )
-                    with (
-                        ui.button()
-                        .props("dense flat no-caps size=sm")
-                        .classes(
-                            "mth-btn-neutral px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs"
-                        )
-                    ):
-                        ui.icon("tune", size="15px").classes("mth-ink-accent")
-                        ui.label(f"{current_mode_title} mode").classes(
-                            "mth-ink-primary font-medium"
-                        )
-                        ui.icon("keyboard_arrow_down", size="15px").classes(
-                            "mth-ink-muted"
-                        )
-                        with ui.menu().classes("mth-menu-surface p-2 min-w-[260px]"):
-                            for m_key, m_title, m_desc in DEFAULT_MODE_CARDS:
-                                is_curr = self.active_profile == m_key
-                                with ui.menu_item(
-                                    on_click=lambda _, mk=m_key: self._select_profile(
-                                        mk
-                                    )
-                                ).classes("mth-row-hover rounded-xl px-3 py-2 text-xs"):
-                                    with ui.column().classes("w-full gap-0.5"):
-                                        with ui.row().classes(
-                                            "w-full items-center justify-between"
-                                        ):
-                                            ui.label(m_title).classes(
-                                                "font-semibold mth-ink-primary"
-                                            )
-                                            if is_curr:
-                                                ui.icon("check", size="14px").classes(
-                                                    "mth-ink-accent"
-                                                )
-                                        ui.label(m_desc).classes(
-                                            "text-[11px] mth-ink-secondary"
+                    # Agent-preset seat (DSH new-session screen): host roster
+                    # only, staged for the next session; absent when the host
+                    # composes no presets. Hero-only by construction.
+                    if self.agent_presets:
+                        with (
+                            ui.button()
+                            .props("dense flat no-caps size=sm")
+                            .classes(
+                                "mth-btn-neutral px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs"
+                            )
+                        ):
+                            ui.icon("tune", size="15px").classes("mth-ink-accent")
+                            ui.label(self._preset_display_name()).classes(
+                                "mth-ink-primary font-medium"
+                            )
+                            ui.icon("keyboard_arrow_down", size="15px").classes(
+                                "mth-ink-muted"
+                            )
+                            with ui.menu().classes(
+                                "mth-menu-surface p-2 min-w-[260px]"
+                            ):
+                                for preset in self.agent_presets:
+                                    preset_id = str(preset.get("id", ""))
+                                    if not preset_id:
+                                        continue
+                                    is_curr = self._effective_preset_id() == preset_id
+                                    with ui.menu_item(
+                                        on_click=lambda _, pid=preset_id: (
+                                            self._select_preset(pid)
                                         )
+                                    ).classes(
+                                        "mth-row-hover rounded-xl px-3 py-2 text-xs"
+                                    ):
+                                        with ui.column().classes("w-full gap-0.5"):
+                                            with ui.row().classes(
+                                                "w-full items-center justify-between"
+                                            ):
+                                                ui.label(
+                                                    str(preset.get("name") or preset_id)
+                                                ).classes(
+                                                    "font-semibold mth-ink-primary"
+                                                )
+                                                if is_curr:
+                                                    ui.icon(
+                                                        "check", size="14px"
+                                                    ).classes("mth-ink-accent")
+                                            description = str(
+                                                preset.get("description") or ""
+                                            )
+                                            if description:
+                                                ui.label(description).classes(
+                                                    "text-[11px] mth-ink-secondary"
+                                                )
 
     def _select_workspace(self, workspace: str) -> None:
         self.workspace_name = workspace
         if self.on_select_workspace:
             self.on_select_workspace(workspace)
 
-    def _select_profile(self, profile: str) -> None:
-        self.active_profile = profile
-        if self.on_select_profile:
-            self.on_select_profile(profile)
+    def _effective_preset_id(self) -> str:
+        """Staged preset id, falling back to the first roster entry when unset."""
+        roster_ids = [str(p.get("id", "")) for p in self.agent_presets if p.get("id")]
+        if self.agent_preset in roster_ids:
+            return self.agent_preset
+        if not self.agent_preset and roster_ids:
+            return roster_ids[0]
+        return self.agent_preset
+
+    def _preset_display_name(self) -> str:
+        """Display name of the effective preset (host name, else id)."""
+        effective = self._effective_preset_id()
+        for preset in self.agent_presets:
+            if str(preset.get("id", "")) == effective:
+                return str(preset.get("name") or effective)
+        return effective
+
+    def set_agent_presets(
+        self, presets: list[dict[str, Any]], *, current: str | None = None
+    ) -> None:
+        """Swap in the host preset roster and re-render the hero seat."""
+        self.agent_presets = list(presets)
+        if current is not None:
+            self.agent_preset = current
+        if self._hero_container is not None:
+            self._render_empty_hero()
+
+    def _select_preset(self, preset_id: str) -> None:
+        """Stage a preset for the next session via the host callback."""
+        self.agent_preset = preset_id
+        if self.on_select_preset:
+            self.on_select_preset(preset_id)
+        if self._hero_container is not None:
+            self._render_empty_hero()
 
     def _hide_hero(self) -> None:
         self.hero_stage.clear()

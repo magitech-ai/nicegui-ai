@@ -45,7 +45,7 @@ _Avoid_: Permission modal, confirmation prompt, veto gate
 ## Composer & Input
 
 **Composer**:
-The anchored bottom dock where users input prompts, dispatch slash commands, select execution profiles, and trigger cancellation.
+The anchored bottom dock where users input prompts, dispatch slash commands, and trigger cancellation. The agent preset is staged from the hero seat above it, not from the composer.
 _Avoid_: Input bar, prompt box, text input
 
 **Action Button**:

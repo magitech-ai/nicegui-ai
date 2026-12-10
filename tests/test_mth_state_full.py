@@ -72,7 +72,6 @@ def test_mth_context_occupancy():
 
 def test_mth_app_state_all():
     state = MthAppState()
-    assert state.active_profile == "default"
     assert len(state.sessions) >= 0
     sess = state.create_session(workspace="default")
     assert sess.id is not None

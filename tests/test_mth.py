@@ -44,11 +44,7 @@ def test_mth_theme_setup():
 
 def test_mth_app_state_lifecycle():
     """Verify MthAppState session and turn management."""
-    state = MthAppState(
-        active_profile="default",
-        profiles=["default", "code", "research"],
-    )
-    assert state.active_profile == "default"
+    state = MthAppState()
     assert len(state.sessions) == 0
 
     # Create session
@@ -656,7 +652,7 @@ def test_mth_timeline_progression():
 
 def test_mth_app_assembly():
     """Verify MthApp mounts without error and sets up the full interface."""
-    state = MthAppState(active_profile="default")
+    state = MthAppState()
     app = MthApp(state=state)
     assert app.state == state
     assert app.timeline is not None
@@ -680,9 +676,9 @@ def test_mth_app_assembly():
     assert state.active_diff == diff
     assert state.inspector_open
 
-    # Test profile change
-    app._handle_profile_change("research")
-    assert state.active_profile == "research"
+    # Test preset change (staged for the next session via the host callback)
+    app._handle_preset_change("research")
+    assert state.agent_preset == "research"
 
     # Test send and abort
     app._handle_send("Analyze performance")

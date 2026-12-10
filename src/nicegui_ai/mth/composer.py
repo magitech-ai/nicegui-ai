@@ -217,6 +217,9 @@ ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
 #: DSH composer placeholder copy (ui-conversation parity).
 DEFAULT_PLACEHOLDER = "Describe what you want to build, / commands, @ files or sessions"
 
+#: DSH active-conversation composer placeholder (switched in once turns exist).
+ACTIVE_PLACEHOLDER = "Message or run a task, / commands, @ files or sessions"
+
 
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""

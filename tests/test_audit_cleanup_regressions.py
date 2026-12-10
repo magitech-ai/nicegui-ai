@@ -102,25 +102,26 @@ def test_fork_turn_invokes_host_on_fork_session() -> None:
     assert forked_ids == [sess.id]
 
 
-def test_recommendations_and_profile_change_callbacks() -> None:
-    """Clicking a recommendation and changing profile invoke host callbacks."""
+def test_recommendations_and_preset_change_callbacks() -> None:
+    """Clicking a recommendation and staging a preset invoke host callbacks."""
     actions: list[str] = []
-    profiles: list[str] = []
+    presets: list[str] = []
     with ui.column():
-        state = MthAppState(active_profile="web", profiles=["web", "desktop"])
+        state = MthAppState()
         app = MthApp(
             state=state,
             on_recommendation_action=lambda rec: actions.append(rec.action),
-            on_profile_change=lambda p: profiles.append(p),
+            on_preset_change=lambda p: presets.append(p),
         )
         app._trigger_recommendation(
             MthRecommendationItem(
                 id="r1", title="Enable plugin", reason="Helpful", action="plugins"
             )
         )
-        app._handle_profile_change("desktop")
+        app._handle_preset_change("minimal")
     assert actions == ["plugins"]
-    assert profiles == ["desktop"]
+    assert presets == ["minimal"]
+    assert state.agent_preset == "minimal"
 
 
 def test_capabilities_default_false_and_browser_external_btn_gated() -> None:
