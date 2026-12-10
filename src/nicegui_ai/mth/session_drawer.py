@@ -1106,8 +1106,12 @@ class MthSessionDrawer(ui.element):
     def set_active_view(self, view: str) -> None:
         """Update the highlighted sidebar navigation item in-place without destroying slots."""
         self.active_view = view
+        # Every more-section plugin maps to the one shared More row, so the
+        # row is selected when the active view is any of them (per-id
+        # toggling would let the last id clear the highlight).
+        more_ids = {plugin.id for plugin in self.ui_plugins if plugin.section == "more"}
         for nav_id, row in self._nav_rows.items():
-            if view == nav_id:
+            if view == nav_id or (nav_id in more_ids and view in more_ids):
                 row.classes(
                     remove="mth-ink-secondary mth-row-hover border-transparent",
                     add="mth-row-selected mth-ink-primary",
