@@ -281,6 +281,7 @@ class MthApp(ui.element):
         on_action_card_act: Callable[[str, str], Any] | None = None,
         on_voice_audio: Callable[[str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
+        on_draft_change: Callable[[str, str], Any] | None = None,
         on_refresh_stats: Callable[[], Any] | None = None,
         on_refresh_forge: Callable[[], Any] | None = None,
         on_create_worktree: Callable[[str, str], Any] | None = None,
@@ -350,6 +351,8 @@ class MthApp(ui.element):
         self.on_action_card_act = on_action_card_act
         self.on_voice_audio = on_voice_audio
         self.on_read_aloud = on_read_aloud
+        self.on_draft_change = on_draft_change
+        self._draft_key: str | None = None
         self.on_refresh_stats = on_refresh_stats
         self.on_refresh_forge = on_refresh_forge
         self.on_create_worktree = on_create_worktree
@@ -656,6 +659,11 @@ class MthApp(ui.element):
                             on_send_with_attachments=self._handle_send_with_attachments,
                             on_export=self._handle_export,
                             on_voice_audio=self.on_voice_audio,
+                            on_draft_change=(
+                                self._handle_draft_change
+                                if self.on_draft_change is not None
+                                else None
+                            ),
                             stt_available=self.state.capabilities.voice_stt,
                             on_abort=self._handle_abort,
                             on_model_change=self._handle_model_change,
@@ -1613,6 +1621,23 @@ class MthApp(ui.element):
     def _handle_quote_turn(self, formatted_quote: str) -> None:
         """Insert a quoted turn excerpt into the composer draft."""
         self.composer.insert_quote_draft(formatted_quote)
+
+    def _handle_draft_change(self, text: str) -> None:
+        """Forward a composer draft change keyed by the active session.
+
+        A hero ("new") draft whose send creates the session clears under the
+        new session id, so the originating key is cleared too.
+        """
+        if self.on_draft_change is not None:
+            key = self.state.active_session_id or "new"
+            if text:
+                self._draft_key = key
+                self.on_draft_change(key, text)
+                return
+            self.on_draft_change(key, "")
+            if self._draft_key is not None and self._draft_key != key:
+                self.on_draft_change(self._draft_key, "")
+            self._draft_key = None
 
     def _handle_file_select(self, file_path: str) -> None:
         self.inspector_drawer.show_file(file_path)

@@ -72,6 +72,27 @@ def split_quote_prefix(text: str) -> tuple[str, str]:
     return quote, rest
 
 
+# Returns the selected text only when the selection lies inside the bubble
+# the listener is attached to; the server side shows the floating trigger.
+SELECTION_QUOTE_JS_HANDLER = """(e) => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return '';
+    const text = selection.toString();
+    if (!text.trim()) return '';
+    const range = selection.getRangeAt(0);
+    if (!e.currentTarget.contains(range.commonAncestorContainer)) return '';
+    return text;
+}"""
+
+
+def selected_text_from_event(event: Any) -> str:
+    """Extract the trimmed selection span from a pointerup quote event."""
+    args = getattr(event, "args", None)
+    if not isinstance(args, str):
+        return ""
+    return args.strip()
+
+
 def clean_first_line(text: str) -> str:
     """Extract and sanitize first line of reasoning for collapsed summary preview."""
     if not text:
@@ -149,6 +170,8 @@ class MthTurnUsageDialog:
 class MthUserBubble(ui.column):
     """Right-aligned user prompt bubble with hover copy/fork/edit actions."""
 
+    selection_quote_btn: Any
+
     def __init__(
         self,
         turn: MthTurnItem,
@@ -165,14 +188,31 @@ class MthUserBubble(ui.column):
         self.on_quote = on_quote
         self._masked_text, self._has_secrets = mask_secrets(turn.user_text)
         self._revealed = False
+        self._selected_quote_text = ""
         display_source = self._masked_text if self._has_secrets else turn.user_text
         self.quote_text, self._rest_text = split_quote_prefix(display_source)
         self._unmasked_rest = split_quote_prefix(turn.user_text)[1]
-        self.classes("w-full items-end gap-1 group")
+        self.classes("w-full items-end gap-1 group relative")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
+            if self.on_quote:
+                self.selection_quote_btn = (
+                    ui.button(
+                        icon="format_quote",
+                        on_click=self._handle_selection_quote,
+                    )
+                    .props("dense round unelevated size=sm")
+                    .classes("absolute top-2 right-2 z-20 mth-btn-accent shadow")
+                    .tooltip("Quote text")
+                )
+                self.selection_quote_btn.set_visibility(False)
+                self.on(
+                    "pointerup",
+                    js_handler=SELECTION_QUOTE_JS_HANDLER,
+                    handler=self._handle_selection_change,
+                )
             with ui.card().classes(
                 "mth-bubble-user px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[85%] text-sm shadow-none"
             ):
@@ -250,6 +290,16 @@ class MthUserBubble(ui.column):
     def _handle_quote(self) -> None:
         if self.on_quote:
             self.on_quote(format_quote_text(self.turn.user_text))
+
+    def _handle_selection_change(self, event: Any) -> None:
+        self._selected_quote_text = selected_text_from_event(event)
+        self.selection_quote_btn.set_visibility(bool(self._selected_quote_text))
+
+    def _handle_selection_quote(self) -> None:
+        if self.on_quote and self._selected_quote_text:
+            self.on_quote(format_quote_text(self._selected_quote_text))
+        self._selected_quote_text = ""
+        self.selection_quote_btn.set_visibility(False)
 
     def _handle_copy(self) -> None:
         try:
@@ -416,6 +466,8 @@ class MthDeliverablesCard(ui.card):
 class MthAssistantBubble(ui.column):
     """Assistant output container with GFM Markdown and DSH completed-turn footer."""
 
+    selection_quote_btn: Any
+
     def __init__(
         self,
         turn: MthTurnItem,
@@ -435,12 +487,29 @@ class MthAssistantBubble(ui.column):
         self.on_retry = on_retry
         self.on_read_aloud = on_read_aloud
         self.on_quote = on_quote
+        self._selected_quote_text = ""
         self.tts_available = tts_available
-        self.classes("w-full gap-1 group")
+        self.classes("w-full gap-1 group relative")
         self._build_ui()
 
     def _build_ui(self) -> None:
         with self:
+            if self.on_quote:
+                self.selection_quote_btn = (
+                    ui.button(
+                        icon="format_quote",
+                        on_click=self._handle_selection_quote,
+                    )
+                    .props("dense round unelevated size=sm")
+                    .classes("absolute top-2 right-2 z-20 mth-btn-accent shadow")
+                    .tooltip("Quote text")
+                )
+                self.selection_quote_btn.set_visibility(False)
+                self.on(
+                    "pointerup",
+                    js_handler=SELECTION_QUOTE_JS_HANDLER,
+                    handler=self._handle_selection_change,
+                )
             self.markdown = ui.markdown(
                 autolink_bare_urls(strip_action_card_blocks(self.turn.assistant_text)),
                 extras=["fenced-code-blocks", "tables"],
@@ -544,6 +613,16 @@ class MthAssistantBubble(ui.column):
             self.on_quote(
                 format_quote_text(strip_action_card_blocks(self.turn.assistant_text))
             )
+
+    def _handle_selection_change(self, event: Any) -> None:
+        self._selected_quote_text = selected_text_from_event(event)
+        self.selection_quote_btn.set_visibility(bool(self._selected_quote_text))
+
+    def _handle_selection_quote(self) -> None:
+        if self.on_quote and self._selected_quote_text:
+            self.on_quote(format_quote_text(self._selected_quote_text))
+        self._selected_quote_text = ""
+        self.selection_quote_btn.set_visibility(False)
 
     def set_tts_available(self, available: bool) -> None:
         """Show or hide the Read-Aloud TTS toggle button."""
