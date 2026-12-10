@@ -383,16 +383,12 @@ class MthAppState:
 
     def __init__(
         self,
-        active_profile: str = "default",
-        profiles: list[str] | None = None,
         sessions: list[MthSession] | None = None,
         workspace_root: str = ".",
         current_model: str = "",
         available_models: list[MthModelOption] | None = None,
         permission_preset: str = "workspace-write",
     ) -> None:
-        self.active_profile = active_profile
-        self.profiles = list(profiles or [])
         self.sessions: list[MthSession] = sessions or []
         self.active_session_id: str | None = (
             self.sessions[0].id if self.sessions else None
