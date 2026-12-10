@@ -238,6 +238,7 @@ class MthComposer(ui.column):
         | None = None,
         on_export: Callable[[], Any] | None = None,
         on_voice_audio: Callable[[str], Any] | None = None,
+        on_draft_change: Callable[[str], Any] | None = None,
         stt_available: bool = False,
         slash_commands: list[str] | None = None,
         placeholder: str = DEFAULT_PLACEHOLDER,
@@ -269,6 +270,7 @@ class MthComposer(ui.column):
         self.on_send_with_attachments = on_send_with_attachments
         self.on_export = on_export
         self.on_voice_audio = on_voice_audio
+        self.on_draft_change = on_draft_change
         self.stt_available = stt_available
         self.is_recording = False
         self.last_submitted_attachments: list[MthAttachment] = []
@@ -813,6 +815,15 @@ class MthComposer(ui.column):
         self.stt_available = stt_available
         self.mic_btn.set_visibility(stt_available)
 
+    def _notify_draft_change(self) -> None:
+        """Report the current TEXT draft to the host for persistence.
+
+        Attachments are never persisted. Programmatic `set_text` (host
+        restore) deliberately does not notify, so restore cannot loop.
+        """
+        if self.on_draft_change is not None:
+            self.on_draft_change(str(self.input.value or ""))
+
     def insert_draft(self, text: str) -> None:
         """Insert transcribed speech text cleanly into the composer draft."""
         snippet = text.strip()
@@ -825,6 +836,7 @@ class MthComposer(ui.column):
             self.input.set_value(f"{existing}{snippet}")
         else:
             self.input.set_value(f"{existing} {snippet}")
+        self._notify_draft_change()
 
     def insert_quote_draft(self, quote_text: str) -> None:
         """Insert a formatted Markdown quote, blank-line separated from the draft."""
@@ -837,6 +849,7 @@ class MthComposer(ui.column):
             self.input.set_value(f"{existing}\n{quote_text}\n\n")
         else:
             self.input.set_value(f"{existing}\n\n{quote_text}\n\n")
+        self._notify_draft_change()
 
     def set_recording(self, recording: bool) -> None:
         """Update mic button recording visual state."""
@@ -1244,6 +1257,7 @@ class MthComposer(ui.column):
                 self.ref_popover.classes(add="hidden")
                 self.slash_container.classes(add="hidden")
                 self.hint_label.classes(add="hidden")
+        self._notify_draft_change()
 
     def _select_slash_command(self, cmd: str) -> None:
         self.slash_popover.classes(add="hidden")
@@ -1307,6 +1321,7 @@ class MthComposer(ui.column):
         self._render_attachments()
         self.input.set_value("")
         self.input.enable()
+        self._notify_draft_change()
 
     def restore_pending_submission(self) -> None:
         """Keep the pending draft editable when the host rejects the prompt."""
@@ -1328,18 +1343,22 @@ class MthComposer(ui.column):
         self.hint_label.classes(add="hidden")
         if text == "/model":
             self.input.set_value("")
+            self._notify_draft_change()
             self._open_model_dialog()
             return
         if text == "/plan":
             self.input.set_value("")
+            self._notify_draft_change()
             self._toggle_plan_mode()
             return
         if text == "/goal":
             self.input.set_value("")
+            self._notify_draft_change()
             self._open_goal_dialog()
             return
         if text == "/export":
             self.input.set_value("")
+            self._notify_draft_change()
             if self.on_export is not None:
                 self.on_export()
             return
