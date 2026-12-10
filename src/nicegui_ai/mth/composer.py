@@ -272,6 +272,7 @@ class MthComposer(ui.column):
         self.stt_available = stt_available
         self.is_recording = False
         self.last_submitted_attachments: list[MthAttachment] = []
+        self.pending_submission: tuple[str, list[MthAttachment]] | None = None
 
         self.slash_commands = slash_commands or [
             "/model",
@@ -825,6 +826,18 @@ class MthComposer(ui.column):
         else:
             self.input.set_value(f"{existing} {snippet}")
 
+    def insert_quote_draft(self, quote_text: str) -> None:
+        """Insert a formatted Markdown quote, blank-line separated from the draft."""
+        existing = self.input.value or ""
+        if not existing:
+            self.input.set_value(f"{quote_text}\n\n")
+        elif existing.endswith("\n\n"):
+            self.input.set_value(f"{existing}{quote_text}\n\n")
+        elif existing.endswith("\n"):
+            self.input.set_value(f"{existing}\n{quote_text}\n\n")
+        else:
+            self.input.set_value(f"{existing}\n\n{quote_text}\n\n")
+
     def set_recording(self, recording: bool) -> None:
         """Update mic button recording visual state."""
         self.is_recording = recording
@@ -1135,15 +1148,15 @@ class MthComposer(ui.column):
                     "dense flat round size=xs"
                 ).classes("mth-ink-muted")
 
-            def _on_upload(e: Any) -> None:
-                name = str(getattr(e, "name", "") or "uploaded-file")
-                content = getattr(e, "content", None)
-                data = b""
-                if content is not None and hasattr(content, "read"):
-                    raw = content.read()
-                    data = raw if raw else b""
-                mime = str(getattr(e, "type", "") or "") or "application/octet-stream"
-                is_img = name.lower().endswith(
+            async def _on_upload(e: Any) -> None:
+                uploaded = e.file
+                data = await uploaded.read()
+                name = str(getattr(uploaded, "name", "") or "uploaded-file")
+                mime = (
+                    str(getattr(uploaded, "content_type", "") or "")
+                    or "application/octet-stream"
+                )
+                is_img = mime.startswith("image/") or name.lower().endswith(
                     (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
                 )
                 self.add_attachment(
@@ -1283,8 +1296,29 @@ class MthComposer(ui.column):
         remaining = [m for m in self.queued_messages if m.id != msg_id]
         self.set_queued_messages(remaining, on_remove=self._remove_queued)
 
+    def _accept_pending_submission(self) -> None:
+        """Clear a dispatched draft once the host accepted it (submission echo)."""
+        if self.pending_submission is None:
+            return
+        _text, submitted_attachments = self.pending_submission
+        self.pending_submission = None
+        self.last_submitted_attachments = submitted_attachments
+        self.attachments.clear()
+        self._render_attachments()
+        self.input.set_value("")
+        self.input.enable()
+
+    def restore_pending_submission(self) -> None:
+        """Keep the pending draft editable when the host rejects the prompt."""
+        if self.pending_submission is None:
+            return
+        self.pending_submission = None
+        self.input.enable()
+
     def submit(self) -> None:
         """Submit the current prompt to the turn loop (or queue while busy)."""
+        if self.pending_submission is not None:
+            return
         text = self.get_text()
         if not text and not self.attachments:
             return
@@ -1309,24 +1343,26 @@ class MthComposer(ui.column):
             if self.on_export is not None:
                 self.on_export()
             return
-        self.input.set_value("")
         submitted_attachments = list(self.attachments)
-        self.last_submitted_attachments = submitted_attachments
-        self.attachments.clear()
-        self._render_attachments()
-        if self.is_running and self.busy_send_mode == "queue":
-            queued = MthQueuedMessage(id=str(uuid.uuid4())[:8], text=text)
-            self.queued_messages.append(queued)
-            self.set_queued_messages(
-                self.queued_messages, on_remove=self._remove_queued
-            )
-            if self.on_queue_message:
-                self.on_queue_message(queued)
-            return
-        if self.on_send_with_attachments:
-            self.on_send_with_attachments(text, submitted_attachments)
-        elif self.on_send:
-            self.on_send(text)
+        self.pending_submission = (text, submitted_attachments)
+        self.input.disable()
+        try:
+            if self.is_running and self.busy_send_mode == "queue":
+                queued = MthQueuedMessage(id=str(uuid.uuid4())[:8], text=text)
+                self.queued_messages.append(queued)
+                self.set_queued_messages(
+                    self.queued_messages, on_remove=self._remove_queued
+                )
+                if self.on_queue_message:
+                    self.on_queue_message(queued)
+            elif self.on_send_with_attachments:
+                self.on_send_with_attachments(text, submitted_attachments)
+            elif self.on_send:
+                self.on_send(text)
+        except Exception:
+            self.restore_pending_submission()
+            raise
+        self._accept_pending_submission()
 
     def abort(self) -> None:
         """Trigger cooperative cancellation."""

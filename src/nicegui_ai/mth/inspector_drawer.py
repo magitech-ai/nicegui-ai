@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import difflib
 from collections.abc import Callable
 from html import escape
@@ -11,12 +12,16 @@ from typing import Any
 import nicegui
 from nicegui import core, ui
 
+from ..markdown import autolink_bare_urls
 from .browser_navigation import BrowserNavigation
 from .browser_url import BrowserAddressError, parse_browser_address
+from .excel_preview import ExcelWorkbook, parse_xlsx, unsupported_notice
 from .forge_panel import MthForgePanel
 from .runtime_inspector import MthRuntimeInspectorPanel
 from .state import MthCapabilities, MthDiffItem, MthJobItem
 from .timeline_tree import MthTimelineTreePanel
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 class MthDiffPreview(ui.column):
@@ -36,6 +41,8 @@ class MthDiffPreview(ui.column):
         self.render_markdown: bool = False
         self.plain_source: bool = False
         self.binary_preview: tuple[str, str, str] | None = None
+        self.excel_workbook: ExcelWorkbook | None = None
+        self.excel_notice: str | None = None
         self.classes("w-full flex-grow p-3 overflow-y-auto")
         self._build_ui()
 
@@ -190,7 +197,9 @@ class MthDiffPreview(ui.column):
 
             if is_md and self.render_markdown:
                 ui.markdown(
-                    self.diff_item.new_content or self.diff_item.diff_text,
+                    autolink_bare_urls(
+                        self.diff_item.new_content or self.diff_item.diff_text
+                    ),
                     extras=["fenced-code-blocks", "tables"],
                 ).classes("mth-markdown w-full text-sm mth-recessed p-3 rounded-xl")
                 return
@@ -251,6 +260,8 @@ class MthDiffPreview(ui.column):
                     f'<img src="{safe_url}" alt="{escape(name, quote=True)}" '
                     'style="max-width:100%;max-height:60vh;object-fit:contain;" />'
                 ).classes("w-full")
+            elif mime == XLSX_MIME or name.lower().endswith(".xlsx"):
+                self._render_excel_preview(data_url)
             elif mime == "application/pdf":
                 ui.html(
                     f'<iframe src="{safe_url}" title="{escape(name, quote=True)}" '
@@ -265,10 +276,48 @@ class MthDiffPreview(ui.column):
                     "Use the host Open action to view it in a desktop application."
                 ).classes("text-xs mth-ink-secondary")
 
+    def _render_excel_preview(self, data_url: str) -> None:
+        """Render a bounded read-only XLSX grid, or the honest fallback."""
+        self.excel_workbook = None
+        self.excel_notice = None
+        try:
+            payload = data_url.split(",", 1)[1]
+            workbook = parse_xlsx(base64.b64decode(payload))
+        except Exception:  # noqa: BLE001 - corrupt/hostile bytes fall back honestly
+            ui.label("Preview not available for this format").classes(
+                "text-sm font-semibold mth-ink-primary"
+            )
+            ui.label(
+                "Use the host Open action to view it in a desktop application."
+            ).classes("text-xs mth-ink-secondary")
+            return
+        self.excel_workbook = workbook
+        self.excel_notice = unsupported_notice(workbook)
+        if self.excel_notice:
+            ui.label(self.excel_notice).classes(
+                "text-xs mth-ink-warn mth-recessed p-2 rounded-xl w-full"
+            )
+        with ui.tabs().classes("w-full") as tabs:
+            for sheet in workbook.sheets:
+                ui.tab(sheet.name)
+        with ui.tab_panels(tabs).classes("w-full"):
+            for sheet in workbook.sheets:
+                with ui.tab_panel(sheet.name):
+                    with ui.column().classes("w-full gap-0.5 overflow-x-auto"):
+                        for row in sheet.rows[:100]:
+                            with ui.row().classes("w-full gap-2 flex-nowrap"):
+                                for value in row[:26]:
+                                    ui.label(value or " ").classes(
+                                        "text-xs mth-font-mono mth-ink-primary "
+                                        "whitespace-pre truncate"
+                                    )
+
     def set_binary_preview(self, name: str, mime: str, data_url: str) -> None:
         """Show a host-provided binary preview and clear the previous text diff."""
         self.binary_preview = (name, mime, data_url)
         self.diff_item = None
+        self.excel_workbook = None
+        self.excel_notice = None
         self._build_ui()
 
     def _toggle_wrap(self) -> None:
