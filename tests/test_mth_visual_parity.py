@@ -8,6 +8,7 @@ the build-version chip, and the branded connection popup.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
@@ -230,17 +231,97 @@ def test_hero_chrome_shows_only_the_panel_toggle_until_first_turn() -> None:
     """Empty hero: single panel toggle top-right; conversation keeps the cluster."""
     with ui.column():
         app = MthApp()
-        assert app.jobs_header_btn.visible is False
         assert app.session_panel_btn.visible is False
         assert app.more_menu_btn.visible is False
         assert app.inspector_toggle_btn.visible is True
 
         app.state.add_turn("hello")
         app._sync_header_chrome()
-        assert app.jobs_header_btn.visible is True
         assert app.session_panel_btn.visible is True
         assert app.more_menu_btn.visible is True
         assert app.inspector_toggle_btn.visible is True
+
+
+def test_active_top_right_matches_dsh_three_controls_in_order() -> None:
+    """DSH active header: Session panel, More actions, Open right sidebar.
+
+    No Background-jobs briefcase button (DSH jobs live inside the Session
+    Panel, which ours also has); the More menu carries Download session log
+    (DSH More-actions entry wired to the existing export seam).
+    """
+    exported: list[bool] = []
+    with ui.column():
+        app = MthApp(on_export_session=lambda: exported.append(True))
+        app.state.add_turn("hello")
+        app._sync_header_chrome()
+
+        assert not hasattr(app, "jobs_header_btn")
+        header_buttons = [
+            element
+            for element in app.conversation_header.descendants()
+            if isinstance(element, ui.button)
+        ]
+        header_icons = [str(button._props.get("icon", "")) for button in header_buttons]
+        assert "work_outline" not in header_icons
+        assert (
+            sum(
+                icon in {"dashboard", "more_horiz", "vertical_split"}
+                for icon in header_icons
+            )
+            == 3
+        )
+        buttons = [
+            element
+            for element in app.conversation_header.descendants()
+            if isinstance(element, ui.button)
+        ]
+        positions = {id(button): index for index, button in enumerate(buttons)}
+        assert (
+            positions[id(app.session_panel_btn)]
+            < positions[id(app.more_menu_btn)]
+            < positions[id(app.inspector_toggle_btn)]
+        )
+
+        menu_items = [
+            element
+            for element in app.more_menu_btn.descendants()
+            if isinstance(element, ui.menu_item)
+        ]
+
+        def _menu_item_text(item: ui.menu_item) -> str:
+            for child in item.descendants():
+                text = getattr(child, "text", "")
+                if text:
+                    return str(text)
+            return ""
+
+        download = [
+            item
+            for item in menu_items
+            if _menu_item_text(item) == "Download session log"
+        ]
+        assert len(download) == 1
+        handlers = [
+            listener.handler
+            for listener in download[0]._event_listeners.values()
+            if listener.type == "click"
+        ]
+        assert handlers
+        # MenuItem registers an internal click handler alongside ours; invoke
+        # each the way the client would (internal ones may need a live event).
+        for handler in handlers:
+            with contextlib.suppress(Exception):
+                handler(None)
+    assert exported == [True]
+
+
+def test_workspace_chooser_shows_display_name() -> None:
+    """Active-header workspace pill shows the directory name, not the raw root."""
+    with ui.column():
+        app = MthApp()
+        assert app.workspace_chooser.text == Path(".").resolve().name
+        app.set_workspace_root("/a/b/magiplace")
+    assert app.workspace_chooser.text == "magiplace"
 
 
 def test_workspace_display_name() -> None:

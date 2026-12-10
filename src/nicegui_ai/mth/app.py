@@ -26,6 +26,7 @@ from .state import (
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
+    workspace_display_name,
 )
 from .stats_view import MthStatsView
 from .theme import apply_font_sizes, apply_theme_mode, setup_mth_theme
@@ -458,7 +459,7 @@ class MthApp(ui.element):
                             self._sync_status_badge()
                             self.workspace_chooser = (
                                 ui.button(
-                                    self.state.workspace_root,
+                                    workspace_display_name(self.state.workspace_root),
                                     icon="folder",
                                     on_click=self._open_workspace_chooser,
                                 )
@@ -502,45 +503,14 @@ class MthApp(ui.element):
                                 len(self.state.profiles) > 1
                             )
 
-                        # Right cluster: Jobs popover + Session Panel + Right Inspector + Conversation (...) Menu
+                        # Right cluster (DSH active-header order): Session Panel,
+                        # More actions, Open right sidebar. Background jobs live
+                        # inside the Session Panel / inspector, not the header.
                         # ml-auto right-anchors these controls even when the left
                         # cluster is hidden on the blank hero (parity with dsh).
                         with ui.row().classes(
                             "ml-auto items-center gap-1 shrink-0 flex-nowrap"
                         ):
-                            with (
-                                ui.button(icon="work_outline")
-                                .props("dense flat round size=sm")
-                                .classes("mth-ink-secondary mth-row-hover relative")
-                                .tooltip("Background jobs")
-                            ) as self.jobs_header_btn:
-                                self.jobs_badge = ui.label("").classes(
-                                    "hidden absolute -top-0.5 -right-0.5 text-[9px] mth-font-mono px-1 rounded-full mth-btn-accent"
-                                )
-                                with ui.menu().classes(
-                                    "mth-menu-surface p-2 min-w-[260px]"
-                                ):
-                                    with ui.row().classes(
-                                        "w-full items-center justify-between pb-1.5 border-b mth-border-seam"
-                                    ):
-                                        ui.label("Background Jobs").classes(
-                                            "text-xs font-semibold mth-ink-primary"
-                                        )
-                                        ui.button(
-                                            icon="refresh",
-                                            on_click=lambda: (
-                                                self.on_refresh_jobs()
-                                                if self.on_refresh_jobs
-                                                else None
-                                            ),
-                                        ).props("dense flat round size=xs").classes(
-                                            "mth-ink-secondary"
-                                        )
-                                    self.jobs_popover_list = ui.column().classes(
-                                        "w-full gap-1 pt-1.5 max-h-[240px] overflow-y-auto"
-                                    )
-                                    self._render_jobs_popover()
-
                             self.session_panel_btn = (
                                 ui.button(
                                     icon="dashboard",
@@ -551,17 +521,6 @@ class MthApp(ui.element):
                             )
                             with self.session_panel_btn:
                                 ui.tooltip("Toggle session panel").classes("text-xs")
-
-                            self.inspector_toggle_btn = (
-                                ui.button(
-                                    icon="vertical_split",
-                                    on_click=self.toggle_inspector,
-                                )
-                                .props("dense flat round size=sm")
-                                .classes("mth-ink-secondary mth-row-hover")
-                            )
-                            with self.inspector_toggle_btn:
-                                ui.tooltip("Toggle right sidebar").classes("text-xs")
 
                             with (
                                 ui.button(icon="more_horiz")
@@ -583,6 +542,12 @@ class MthApp(ui.element):
                                         on_click=lambda: self.apply_settings(
                                             coding_tools=not self.state.coding_tools
                                         ),
+                                    ).classes(
+                                        "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
+                                    )
+                                    ui.menu_item(
+                                        "Download session log",
+                                        on_click=self._handle_export,
                                     ).classes(
                                         "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
                                     )
@@ -613,6 +578,17 @@ class MthApp(ui.element):
                                         ).classes(
                                             "text-xs mth-row-hover px-3 py-1.5 rounded-lg"
                                         )
+
+                            self.inspector_toggle_btn = (
+                                ui.button(
+                                    icon="vertical_split",
+                                    on_click=self.toggle_inspector,
+                                )
+                                .props("dense flat round size=sm")
+                                .classes("mth-ink-secondary mth-row-hover")
+                            )
+                            with self.inspector_toggle_btn:
+                                ui.tooltip("Toggle right sidebar").classes("text-xs")
 
                     # Row 2: DSH Underline Tabs (Chat | Trajectory) — shown on active coding conversations
                     self.view_tabs_row = ui.row().classes(
@@ -744,9 +720,8 @@ class MthApp(ui.element):
         active_sess = self.state.get_active_session()
         has_turns = bool(active_sess and active_sess.turns)
         self.header_left_cluster.set_visibility(has_turns)
-        # DSH empty hero carries only the panel toggle top-right; the jobs,
+        # DSH empty hero carries only the panel toggle top-right; the
         # session-panel and overflow controls join it once a turn exists.
-        self.jobs_header_btn.set_visibility(has_turns)
         self.session_panel_btn.set_visibility(has_turns)
         self.more_menu_btn.set_visibility(has_turns)
         self.view_tabs_row.set_visibility(has_turns and self.state.coding_tools)
@@ -1075,37 +1050,15 @@ class MthApp(ui.element):
         self.title_label.set_text(active.title if active else f"{PRODUCT_NAME} Session")
         self._sync_header_chrome()
 
-    def _render_jobs_popover(self) -> None:
-        self.jobs_popover_list.clear()
-        running = [j for j in self.state.jobs if j.status == "running"]
-        if running:
-            self.jobs_badge.set_text(str(len(running)))
-            self.jobs_badge.classes(remove="hidden")
-        else:
-            self.jobs_badge.classes(add="hidden")
-        with self.jobs_popover_list:
-            if not self.state.jobs:
-                ui.label("No background jobs").classes(
-                    "text-xs mth-ink-muted px-2 py-2"
-                )
-                return
-            for job in self.state.jobs[:8]:
-                with ui.row().classes(
-                    "w-full items-center justify-between px-2 py-1 rounded-lg mth-recessed text-xs gap-2"
-                ):
-                    ui.label(job.command or job.job_id).classes(
-                        "mth-font-mono mth-ink-primary truncate flex-grow"
-                    )
-                    ui.label(f"{job.elapsed_s:.1f}s").classes(
-                        "mth-font-mono text-[10px] mth-ink-muted shrink-0"
-                    )
-
     def update_jobs(self, jobs: list[MthJobItem]) -> None:
-        """Update background jobs in header popover, Session Panel, and Right Inspector."""
+        """Update background jobs in the Session Panel and Right Inspector.
+
+        DSH keeps jobs inside the Session Panel (no header jobs button), so
+        refreshes land there and in the inspector's jobs surface only.
+        """
         self.state.jobs = list(jobs)
         self.inspector_drawer.update_jobs(self.state.jobs)
         self.session_panel.refresh()
-        self._render_jobs_popover()
 
     def update_subagents(self, rows: list[dict[str, Any]]) -> None:
         """Replace the Session Panel's subagent rows with a host-provided snapshot."""
@@ -1569,7 +1522,7 @@ class MthApp(ui.element):
     def set_workspace_root(self, path: str) -> None:
         """Update the active workspace root, header chooser, and inspector file tree."""
         self.state.workspace_root = path
-        self.workspace_chooser.text = path
+        self.workspace_chooser.text = workspace_display_name(path)
         self.inspector_drawer.set_workspace_root(path)
         if self.on_workspace_change:
             self.on_workspace_change(path)
