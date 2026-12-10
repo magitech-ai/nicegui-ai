@@ -34,9 +34,6 @@ dependencies = [
     "nicegui>=3.18.0",
 ]
 
-[tool.uv.sources]
-animas = { path = "../animas", editable = true }
-
 [project.scripts]
 nicegui-ai = "nicegui_ai.gallery:main"
 nicegui-ai-demo = "nicegui_ai.demo:main"

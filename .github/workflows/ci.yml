@@ -15,7 +15,6 @@ jobs:
     uses: magitech-ai/.github/.github/workflows/python-ci.yml@main
     with:
       python-version: "3.13"
-      pre-commands: git clone --depth 1 https://github.com/magitech-ai/animas.git ../animas
       enforce-coverage: false
       lint-commands: |
         uv run ruff check src/ tests/ scripts/
