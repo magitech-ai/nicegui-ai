@@ -299,6 +299,16 @@ body .q-btn.mth-tab-idle { --q-primary: var(--mg-ink-secondary) !important; colo
   opacity: 1 !important;
 }
 
+/* NiceGUI boot/connection popup branded to the shell tokens */
+.nicegui-error-popup {
+  background-color: var(--mg-surface-elevated) !important;
+  color: var(--mg-ink-primary) !important;
+  border: 1px solid var(--mg-surface-seam) !important;
+  border-radius: var(--mg-radius-lg) !important;
+  box-shadow: var(--mg-elevation-panel) !important;
+  font-family: var(--mg-font-sans) !important;
+}
+
 /* Markdown parity (GFM tables, code blocks, links) */
 .mth-markdown {
   color: var(--mg-ink-primary);

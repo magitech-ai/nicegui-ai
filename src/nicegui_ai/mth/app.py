@@ -290,6 +290,7 @@ class MthApp(ui.element):
         on_refresh_timeline: Callable[[], Any] | None = None,
         on_annotate_timeline: Callable[[str, str | None], Any] | None = None,
         on_refresh_inspector: Callable[[], Any] | None = None,
+        build_version: str | None = None,
     ) -> None:
         super().__init__("div")
         self.state = state or MthAppState()
@@ -385,6 +386,7 @@ class MthApp(ui.element):
         self.on_recommendation_action = on_recommendation_action
         self.on_profile_change = on_profile_change
         self.shell_view = "conversation"
+        self.build_version = build_version
 
         self.classes(
             "w-full h-screen overflow-hidden flex flex-row flex-nowrap mth-canvas"
@@ -417,6 +419,7 @@ class MthApp(ui.element):
                 on_list_dir=self.on_list_dir,
                 on_create_dir=self.on_create_dir,
                 connection_status=self.state.connection_status,
+                build_version=self.build_version,
             )
 
             # 2. Center Column: Conditional Conversation Header + Timeline/Inline Views + Composer
@@ -740,6 +743,11 @@ class MthApp(ui.element):
         active_sess = self.state.get_active_session()
         has_turns = bool(active_sess and active_sess.turns)
         self.header_left_cluster.set_visibility(has_turns)
+        # DSH empty hero carries only the panel toggle top-right; the jobs,
+        # session-panel and overflow controls join it once a turn exists.
+        self.jobs_header_btn.set_visibility(has_turns)
+        self.session_panel_btn.set_visibility(has_turns)
+        self.more_menu_btn.set_visibility(has_turns)
         self.view_tabs_row.set_visibility(has_turns and self.state.coding_tools)
         centered_hero = (not has_turns) and (self.state.active_view == "chat")
         self.timeline.set_centered_empty_mode(centered_hero)
@@ -1732,6 +1740,8 @@ class MthApp(ui.element):
                 forked.turns.append(t)
                 if t.turn_id == turn_id:
                     break
+            if forked.turns:
+                forked.draft = False
             self.session_drawer.sessions = self.state.sessions
             self.session_drawer.active_session_id = forked.id
             self.session_drawer._render_sessions()

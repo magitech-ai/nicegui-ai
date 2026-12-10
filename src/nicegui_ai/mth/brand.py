@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from html import escape
+from importlib.metadata import PackageNotFoundError, version
 from urllib.parse import quote
 
 # Product name is independent of the parent brand: the Spark mark and the
@@ -98,9 +100,37 @@ def spark_mark_html(size: int = 24, *, css_class: str = "") -> str:
     )
 
 
-def spark_lockup_html(mark_size: int = 22, wordmark_height: int = 20) -> str:
-    """Render the Magitech Spark mark alongside the pure-path MAGITECH wordmark."""
+def installed_build_version() -> str:
+    """Installed nicegui-ai build version for the header chip; '' when unknown."""
+    try:
+        return version("nicegui-ai")
+    except PackageNotFoundError:
+        return ""
+
+
+def build_chip_html(build_version: str) -> str:
+    """Render the mono build-version chip seated under the wordmark (DSH parity)."""
+    if not build_version:
+        return ""
     return (
+        '<span style="display:inline-block;margin-top:3px;margin-left:28px;'
+        "padding:1px 6px;border-radius:4px;"
+        "border:1px solid var(--mg-surface-seam);"
+        "background:var(--mg-surface-recessed);"
+        "color:var(--mg-ink-muted);font-family:var(--mg-font-mono);"
+        f'font-size:9px;line-height:1.4;white-space:nowrap;">{escape(build_version)}</span>'
+    )
+
+
+def spark_lockup_html(
+    mark_size: int = 22, wordmark_height: int = 20, *, version: str = ""
+) -> str:
+    """Render the Magitech Spark mark alongside the pure-path MAGITECH wordmark.
+
+    A non-empty *version* seats the analogous DSH build chip under the
+    wordmark; the default renders the bare lockup.
+    """
+    lockup = (
         '<span style="display:inline-flex;align-items:center;gap:8px;color:var(--mg-ink-primary);">'
         f"{spark_mark_html(size=mark_size)}"
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 100" height="{wordmark_height}"'
@@ -109,11 +139,20 @@ def spark_lockup_html(mark_size: int = 22, wordmark_height: int = 20) -> str:
         "</svg>"
         "</span>"
     )
+    chip = build_chip_html(version)
+    if not chip:
+        return lockup
+    return (
+        '<span style="display:inline-flex;flex-direction:column;">'
+        f"{lockup}{chip}</span>"
+    )
 
 
 __all__ = [
     "FAVICON_SVG",
     "PRODUCT_NAME",
+    "build_chip_html",
+    "installed_build_version",
     "MAGITECH_WORDMARK_PATH",
     "MAGITECH_WORDMARK_SVG",
     "SPARK_EMBER_PATH",

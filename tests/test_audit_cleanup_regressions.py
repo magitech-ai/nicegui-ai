@@ -18,8 +18,9 @@ from nicegui_ai.mth.state import (
 )
 
 
-def test_preset_menu_is_attached_to_preset_button() -> None:
-    """_render_preset_menu must create ui.menu inside self.preset_btn."""
+def test_preset_roster_is_state_only_without_a_composer_chip() -> None:
+    """DSH seats the preset above the box, so the composer builds no preset
+    button/menu; the host roster still drives agent_preset state."""
     with ui.column():
         composer = MthComposer(
             agent_preset="standard",
@@ -28,12 +29,8 @@ def test_preset_menu_is_attached_to_preset_button() -> None:
                 {"id": "minimal", "name": "Minimal"},
             ],
         )
-        menus = [
-            child
-            for child in composer.preset_btn.default_slot.children
-            if isinstance(child, ui.menu)
-        ]
-        assert len(menus) == 1
+        assert composer.preset_btn is None
+        assert composer.agent_presets[1]["id"] == "minimal"
 
 
 def test_workspace_file_attachments_preserved_on_submit() -> None:

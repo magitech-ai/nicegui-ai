@@ -148,7 +148,7 @@ def _render_liveshare(app: MthApp, container: ui.column) -> None:
 
 BUILTIN_UI_PLUGINS = (
     MthUiPlugin("plugins", "Plugins", "extension", _render_plugins),
-    MthUiPlugin("automations", "Automations", "schedule", _render_automations),
+    MthUiPlugin("automations", "Automation tasks", "schedule", _render_automations),
     MthUiPlugin("liveshare", "Liveshare", "share", _render_liveshare, "more"),
 )
 

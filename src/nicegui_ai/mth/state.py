@@ -4,6 +4,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
 
 
@@ -277,6 +278,20 @@ class MthContextOccupancy:
         return min(100.0, round((self.used_tokens / self.context_window) * 100.0, 1))
 
 
+def workspace_display_name(root: str) -> str:
+    """Short display name for a workspace root (DSH hero pill parity).
+
+    Path-like roots show their final component; ``.``/empty resolve to the
+    current directory name; plain labels (``default``) pass through.
+    """
+    raw = (root or "").strip()
+    if raw in ("", ".", "./"):
+        return Path(raw or ".").resolve().name or raw or "."
+    if "/" in raw or "\\" in raw:
+        return Path(raw).name or raw
+    return raw
+
+
 def format_relative_time(iso_str: str) -> str:
     """Format an ISO timestamp into compact relative time ('just now', '5m', '2h', '1d', etc.)."""
     try:
@@ -312,6 +327,9 @@ class MthSession:
     unread: bool = False
     pending_interaction: str | None = None  # "Approval", "Plan review", "Answer"
     status: str = "idle"  # idle, running, failed
+    draft: bool = (
+        False  # blank/new session never prompted (DSH blank row: no timestamp)
+    )
     turns: list[MthTurnItem] = field(default_factory=list)
     trajectory: list[MthTrajectoryEntry] = field(default_factory=list)
 
@@ -489,6 +507,7 @@ class MthAppState:
             id=session_id or str(uuid.uuid4())[:8],
             title=title,
             workspace=workspace,
+            draft=True,
         )
         self.sessions.insert(0, session)
         self.active_session_id = session.id
@@ -591,6 +610,7 @@ class MthAppState:
             user_text=user_text,
         )
         session.turns.append(turn)
+        session.draft = False
         session.updated_at = datetime.now(UTC).isoformat()
         return turn
 

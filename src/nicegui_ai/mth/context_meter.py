@@ -159,6 +159,9 @@ class MthContextMeter(ui.button):
                 f"{pct}% of context used (~{format_tokens(self.occupancy.used_tokens)} / {format_tokens(self.occupancy.context_window)})"
             )
 
+        # DSH renders nothing until a provider reports pressure and capacity.
+        self.set_visibility(self.occupancy.context_window > 0)
+
     def set_occupancy(self, occupancy: MthContextOccupancy) -> None:
         """Update context occupancy and refresh gauge visuals."""
         self.occupancy = occupancy

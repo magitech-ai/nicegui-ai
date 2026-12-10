@@ -8,9 +8,12 @@ from typing import Any
 
 from nicegui import ui
 
-from .brand import spark_lockup_html, spark_mark_html
+from .brand import installed_build_version, spark_lockup_html, spark_mark_html
 from .plugins import MthUiPlugin
 from .state import MthCapabilities, MthSession, format_relative_time
+
+#: Panel that can never be unpinned (DSH `FIXED_PANEL_ID` parity).
+FIXED_PANEL_ID = "plugins"
 
 #: Built-in navigation plugin ids gated behind host capability flags.
 #: External plugins (not in this map) are never capability-gated and always show.
@@ -104,7 +107,7 @@ class MthSessionRow(ui.row):
                         ui.label(self.session.pending_interaction).classes(
                             "text-[10px] mth-font-mono px-1.5 py-0.5 rounded mth-ink-warn mth-recessed"
                         )
-                    else:
+                    elif not self.session.draft:
                         ui.label(format_relative_time(self.session.updated_at))
 
                 with ui.row().classes(
@@ -243,6 +246,7 @@ class MthSessionDrawer(ui.element):
         on_create_dir: Callable[[str], Any] | None = None,
         connection_status: str = "connected",
         capabilities: MthCapabilities | None = None,
+        build_version: str | None = None,
     ) -> None:
         super().__init__("aside")
         self.sessions = sessions
@@ -267,6 +271,12 @@ class MthSessionDrawer(ui.element):
         self.on_list_dir = on_list_dir
         self.on_create_dir = on_create_dir
         self.connection_status = connection_status
+        # None resolves the installed nicegui-ai build; '' hides the chip.
+        self.build_version = (
+            installed_build_version() if build_version is None else build_version
+        )
+        #: Primary panels the user unpinned (DSH panel-pin parity); in-memory.
+        self.unpinned_panels: set[str] = set()
 
         # View and filter state (DSH 3-section View Options parity)
         self.search_filter = ""
@@ -303,6 +313,7 @@ class MthSessionDrawer(ui.element):
 
     def _build_ui(self) -> None:
         self._nav_rows: dict[str, Any] = {}
+        self._pin_buttons: dict[str, Any] = {}
         self.clear()
         with self:
             if self.collapsed:
@@ -340,6 +351,11 @@ class MthSessionDrawer(ui.element):
                     if plugin.section != "primary":
                         continue
                     if not self._plugin_enabled(plugin):
+                        continue
+                    if (
+                        plugin.id in self.unpinned_panels
+                        and plugin.id != FIXED_PANEL_ID
+                    ):
                         continue
                     ui.button(
                         icon=plugin.icon,
@@ -391,7 +407,11 @@ class MthSessionDrawer(ui.element):
                     .classes("items-center cursor-pointer")
                     .on("click", lambda _: self._handle_navigate("conversation"))
                 ):
-                    ui.html(spark_lockup_html(mark_size=20, wordmark_height=16))
+                    ui.html(
+                        spark_lockup_html(
+                            mark_size=20, wordmark_height=16, version=self.build_version
+                        )
+                    )
 
                 btn_collapse = (
                     ui.button(icon="chevron_left", on_click=self.toggle)
@@ -422,26 +442,48 @@ class MthSessionDrawer(ui.element):
                             continue
                         if not self._plugin_enabled(plugin):
                             continue
+                        if (
+                            plugin.id in self.unpinned_panels
+                            and plugin.id != FIXED_PANEL_ID
+                        ):
+                            continue
                         is_curr = self.active_view == plugin.id
                         nav_cls = (
                             "mth-row-selected mth-ink-primary border"
                             if is_curr
                             else "mth-ink-secondary mth-row-hover border border-transparent"
                         )
-                        nav_row = (
-                            ui.row()
-                            .classes(
-                                f"w-full h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs {nav_cls}"
+                        # Wrapper row: the unpin button is a sibling of the
+                        # clickable nav row (house pattern), so its click
+                        # cannot bubble into navigation.
+                        with ui.row().classes("w-full items-center gap-1 flex-nowrap"):
+                            nav_row = (
+                                ui.row()
+                                .classes(
+                                    f"flex-grow min-w-0 h-8 items-center gap-2.5 px-2.5 rounded-xl cursor-pointer text-xs {nav_cls}"
+                                )
+                                .on(
+                                    "click",
+                                    lambda _, pid=plugin.id: self._handle_navigate(pid),
+                                )
                             )
-                            .on(
-                                "click",
-                                lambda _, pid=plugin.id: self._handle_navigate(pid),
-                            )
-                        )
-                        self._nav_rows[plugin.id] = nav_row
-                        with nav_row:
-                            ui.icon(plugin.icon, size="16px")
-                            ui.label(plugin.title).classes("font-medium")
+                            self._nav_rows[plugin.id] = nav_row
+                            with nav_row:
+                                ui.icon(plugin.icon, size="16px")
+                                ui.label(plugin.title).classes("font-medium")
+                            if plugin.id != FIXED_PANEL_ID:
+                                pin_btn = (
+                                    ui.button(
+                                        icon="push_pin",
+                                        on_click=lambda _e=None, pid=plugin.id: (
+                                            self._unpin_panel(pid)
+                                        ),
+                                    )
+                                    .props("dense flat round size=xs")
+                                    .classes("mth-ink-muted mth-row-hover shrink-0")
+                                )
+                                pin_btn.tooltip(f"Unpin {plugin.title}")
+                                self._pin_buttons[plugin.id] = pin_btn
 
                     # More dropdown (Liveshare, Shortcuts, Settings)
                     more_row = ui.row().classes(
@@ -473,6 +515,40 @@ class MthSessionDrawer(ui.element):
                                 ).classes(
                                     "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
                                 )
+                            # Unpinned primary panels live here (DSH PanelMoreMenu).
+                            for plugin in self.ui_plugins:
+                                if plugin.section != "primary":
+                                    continue
+                                if plugin.id == FIXED_PANEL_ID:
+                                    continue
+                                if plugin.id not in self.unpinned_panels:
+                                    continue
+                                if not self._plugin_enabled(plugin):
+                                    continue
+                                with ui.menu_item(
+                                    on_click=lambda _e=None, pid=plugin.id: (
+                                        self._handle_navigate(pid)
+                                    )
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
+                                ):
+                                    with ui.row().classes(
+                                        "w-full items-center gap-2 flex-nowrap"
+                                    ):
+                                        ui.icon(plugin.icon, size="14px")
+                                        ui.label(plugin.title)
+                                with ui.menu_item(
+                                    on_click=lambda _e=None, pid=plugin.id: (
+                                        self._pin_panel(pid)
+                                    )
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-3 py-1.5 text-xs"
+                                ):
+                                    with ui.row().classes(
+                                        "w-full items-center gap-2 flex-nowrap"
+                                    ):
+                                        ui.icon("push_pin", size="14px")
+                                        ui.label(f"Pin {plugin.title}")
                             if self.on_open_shortcuts is not None:
                                 ui.menu_item(
                                     "Keyboard Shortcuts",
@@ -492,10 +568,6 @@ class MthSessionDrawer(ui.element):
                 with ui.row().classes("items-center gap-1.5"):
                     ui.label("Workspaces").classes(
                         "text-xs font-semibold mth-ink-secondary"
-                    )
-                    count = len(self._get_filtered_sessions())
-                    ui.label(str(count)).classes(
-                        "text-[10px] mth-font-mono mth-ink-muted mth-recessed px-1.5 py-0.2 rounded-full"
                     )
 
                 with ui.row().classes("items-center gap-0.5"):
@@ -597,7 +669,7 @@ class MthSessionDrawer(ui.element):
 
         # 7. Single Bottom Footer (status + workspace + ... More menu)
         with ui.row().classes(
-            "w-full items-center justify-between pt-2 border-t mth-border-seam px-1"
+            "w-full items-center justify-start gap-2 pt-2 border-t mth-border-seam px-1"
         ):
             dot_color = (
                 "var(--mg-status-pass-fg)"
@@ -608,20 +680,17 @@ class MthSessionDrawer(ui.element):
                     else "var(--mg-status-danger-fg)"
                 )
             )
-            with ui.row().classes("items-center gap-2 overflow-hidden flex-nowrap"):
-                ui.element("div").classes("w-2 h-2 rounded-full shrink-0").style(
-                    f"background: {dot_color};"
-                )
-                ui.label(self.active_workspace).classes(
-                    "text-xs mth-font-mono mth-ink-secondary truncate max-w-[160px]"
-                )
+            ui.element("div").classes("w-2 h-2 rounded-full shrink-0").style(
+                f"background: {dot_color};"
+            )
 
             with (
                 ui.button(icon="more_horiz")
-                .props("dense flat round size=sm")
+                .props("dense flat no-caps size=sm")
                 .classes("mth-ink-secondary mth-row-hover shrink-0")
                 .tooltip("Settings & Shortcuts")
             ):
+                ui.label("More").classes("text-xs font-medium")
                 with ui.menu().classes("mth-menu-surface p-1.5 text-xs min-w-[200px]"):
                     ui.menu_item(
                         "Settings",
@@ -768,9 +837,6 @@ class MthSessionDrawer(ui.element):
                             ).props("dense flat round size=xs").classes(
                                 "mth-ink-muted hover:mth-ink-accent"
                             ).tooltip(f"New task in {ws_name}")
-                            ui.label(str(len(sess_list))).classes(
-                                "text-[10px] mth-font-mono mth-ink-muted shrink-0"
-                            )
 
                     if not is_folder_collapsed:
                         indent_cls = (
@@ -1051,6 +1117,18 @@ class MthSessionDrawer(ui.element):
                     remove="mth-row-selected mth-ink-primary",
                     add="mth-ink-secondary mth-row-hover border-transparent",
                 )
+
+    def _unpin_panel(self, plugin_id: str) -> None:
+        """Unpin a primary panel launcher into the More menu (DSH parity)."""
+        if plugin_id == FIXED_PANEL_ID:
+            return
+        self.unpinned_panels.add(plugin_id)
+        self._build_ui()
+
+    def _pin_panel(self, plugin_id: str) -> None:
+        """Re-pin a primary panel launcher back into the primary nav."""
+        self.unpinned_panels.discard(plugin_id)
+        self._build_ui()
 
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail."""
