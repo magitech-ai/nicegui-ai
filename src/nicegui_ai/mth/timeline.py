@@ -11,6 +11,7 @@ from typing import Any
 
 from nicegui import core, ui
 
+from ..markdown import autolink_bare_urls
 from .action_card import MthActionCard, strip_action_card_blocks
 from .brand import spark_mark_html
 from .state import (
@@ -47,6 +48,27 @@ def mask_secrets(text: str) -> tuple[str, bool]:
         return f"{token[:8]}{'•' * min(12, max(4, len(token) - 8))}"
 
     return _SECRET_PATTERN.sub(_replace, text), found
+
+
+def format_quote_text(text: str) -> str:
+    """Format text as a Markdown blockquote (DSH ui-primitives formatQuoteText)."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(f"> {line}" for line in normalized.split("\n"))
+
+
+def split_quote_prefix(text: str) -> tuple[str, str]:
+    """Split leading blockquote lines from the remaining user text."""
+    lines = text.split("\n")
+    idx = 0
+    while idx < len(lines) and lines[idx].startswith(">"):
+        idx += 1
+    if idx == 0:
+        return "", text
+    quote = "\n".join(
+        line[2:] if line.startswith("> ") else line[1:] for line in lines[:idx]
+    )
+    rest = "\n".join(lines[idx:]).lstrip("\n")
+    return quote, rest
 
 
 def clean_first_line(text: str) -> str:
@@ -132,14 +154,19 @@ class MthUserBubble(ui.column):
         on_copy: Callable[[str], Any] | None = None,
         on_fork: Callable[[str], Any] | None = None,
         on_edit: Callable[[str], Any] | None = None,
+        on_quote: Callable[[str], Any] | None = None,
     ) -> None:
         super().__init__()
         self.turn = turn
         self.on_copy = on_copy
         self.on_fork = on_fork
         self.on_edit = on_edit
+        self.on_quote = on_quote
         self._masked_text, self._has_secrets = mask_secrets(turn.user_text)
         self._revealed = False
+        display_source = self._masked_text if self._has_secrets else turn.user_text
+        self.quote_text, self._rest_text = split_quote_prefix(display_source)
+        self._unmasked_rest = split_quote_prefix(turn.user_text)[1]
         self.classes("w-full items-end gap-1 group")
         self._build_ui()
 
@@ -148,9 +175,26 @@ class MthUserBubble(ui.column):
             with ui.card().classes(
                 "mth-bubble-user px-4 py-2.5 rounded-2xl rounded-tr-sm max-w-[85%] text-sm shadow-none"
             ):
-                self._text_label = ui.label(
-                    self._masked_text if self._has_secrets else self.turn.user_text
-                ).classes("leading-relaxed whitespace-pre-wrap mth-ink-primary")
+                if self.quote_text:
+                    quote_lines = self.quote_text.split("\n")
+                    preview = (
+                        self.quote_text
+                        if len(quote_lines) <= 3
+                        else "\n".join(quote_lines[:3]) + "…"
+                    )
+                    with ui.column().classes(
+                        "border-l-2 mth-border-seam pl-2 mb-1 gap-0"
+                    ):
+                        self.quote_label = ui.label(preview).classes(
+                            "leading-relaxed whitespace-pre-wrap mth-ink-secondary"
+                        )
+                        if preview != self.quote_text:
+                            self.quote_label.tooltip(self.quote_text)
+                self._text_label = ui.label(self._rest_text).classes(
+                    "leading-relaxed whitespace-pre-wrap mth-ink-primary"
+                )
+                if not self._rest_text and self.quote_text:
+                    self._text_label.classes("hidden")
                 if self._has_secrets:
                     with ui.row().classes("items-center gap-1 pt-1"):
                         ui.icon("visibility_off", size="13px").classes("mth-ink-warn")
@@ -174,6 +218,13 @@ class MthUserBubble(ui.column):
                     "dense flat round size=xs"
                 ).classes("mth-ink-muted hover:mth-ink-primary").tooltip("Copy prompt")
 
+                if self.on_quote:
+                    ui.button(icon="format_quote", on_click=self._handle_quote).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Quote prompt"
+                    )
+
                 if self.on_fork:
                     ui.button(icon="fork_right", on_click=self._handle_fork).props(
                         "dense flat round size=xs"
@@ -191,9 +242,13 @@ class MthUserBubble(ui.column):
     def _toggle_reveal(self) -> None:
         self._revealed = not self._revealed
         self._text_label.set_text(
-            self.turn.user_text if self._revealed else self._masked_text
+            self._unmasked_rest if self._revealed else self._rest_text
         )
         self._reveal_btn.set_text("Hide secret" if self._revealed else "Reveal secret")
+
+    def _handle_quote(self) -> None:
+        if self.on_quote:
+            self.on_quote(format_quote_text(self.turn.user_text))
 
     def _handle_copy(self) -> None:
         try:
@@ -368,6 +423,7 @@ class MthAssistantBubble(ui.column):
         on_feedback: Callable[[str, str], Any] | None = None,
         on_retry: Callable[[str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
+        on_quote: Callable[[str], Any] | None = None,
         tts_available: bool = False,
     ) -> None:
         super().__init__()
@@ -377,6 +433,7 @@ class MthAssistantBubble(ui.column):
         self.on_feedback = on_feedback
         self.on_retry = on_retry
         self.on_read_aloud = on_read_aloud
+        self.on_quote = on_quote
         self.tts_available = tts_available
         self.classes("w-full gap-1 group")
         self._build_ui()
@@ -384,7 +441,7 @@ class MthAssistantBubble(ui.column):
     def _build_ui(self) -> None:
         with self:
             self.markdown = ui.markdown(
-                strip_action_card_blocks(self.turn.assistant_text),
+                autolink_bare_urls(strip_action_card_blocks(self.turn.assistant_text)),
                 extras=["fenced-code-blocks", "tables"],
             ).classes("mth-markdown w-full text-sm leading-relaxed")
 
@@ -400,6 +457,13 @@ class MthAssistantBubble(ui.column):
                 ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
                     "Copy response"
                 )
+
+                if self.on_quote:
+                    ui.button(icon="format_quote", on_click=self._handle_quote).props(
+                        "dense flat round size=xs"
+                    ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
+                        "Quote response"
+                    )
 
                 if self.on_fork:
                     ui.button(icon="fork_right", on_click=self._handle_fork).props(
@@ -472,7 +536,13 @@ class MthAssistantBubble(ui.column):
     def set_content(self, text: str) -> None:
         """Update markdown content (stripping raw action-card fences)."""
         self.turn.assistant_text = text
-        self.markdown.set_content(strip_action_card_blocks(text))
+        self.markdown.set_content(autolink_bare_urls(strip_action_card_blocks(text)))
+
+    def _handle_quote(self) -> None:
+        if self.on_quote:
+            self.on_quote(
+                format_quote_text(strip_action_card_blocks(self.turn.assistant_text))
+            )
 
     def set_tts_available(self, available: bool) -> None:
         """Show or hide the Read-Aloud TTS toggle button."""
@@ -912,6 +982,7 @@ class MthTimeline(ui.element):
         on_retry_turn: Callable[[str], Any] | None = None,
         on_action_card_act: Callable[[str, str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
+        on_quote_turn: Callable[[str], Any] | None = None,
         tts_available: bool = False,
         workspace_name: str = "default",
         active_profile: str = "standard",
@@ -929,6 +1000,7 @@ class MthTimeline(ui.element):
         self.on_retry_turn = on_retry_turn
         self.on_action_card_act = on_action_card_act
         self.on_read_aloud = on_read_aloud
+        self.on_quote_turn = on_quote_turn
         self.tts_available = tts_available
         self.workspace_name = workspace_name
         self.active_profile = active_profile
@@ -1184,6 +1256,7 @@ class MthTimeline(ui.element):
                     turn=turn,
                     on_fork=self.on_fork_turn,
                     on_edit=self.on_edit_prompt,
+                    on_quote=self.on_quote_turn,
                 )
 
                 reasoning_text = "\n".join(turn.reasoning) if turn.reasoning else ""
@@ -1231,6 +1304,7 @@ class MthTimeline(ui.element):
                     on_feedback=self.on_feedback,
                     on_retry=self.on_retry_turn,
                     on_read_aloud=self.on_read_aloud,
+                    on_quote=self.on_quote_turn,
                     tts_available=self.tts_available,
                 )
                 self._assistant_bubbles[turn.turn_id] = assistant_bubble

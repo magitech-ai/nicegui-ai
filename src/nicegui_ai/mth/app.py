@@ -657,6 +657,7 @@ class MthApp(ui.element):
                         on_retry_turn=self._handle_retry_turn,
                         on_action_card_act=self.on_action_card_act,
                         on_read_aloud=self.on_read_aloud,
+                        on_quote_turn=self._handle_quote_turn,
                         tts_available=self.state.capabilities.voice_tts,
                         workspace_name=self.state.workspace_root,
                         active_profile=self.state.active_profile,
@@ -1648,18 +1649,22 @@ class MthApp(ui.element):
         if self.on_delete_session:
             self.on_delete_session(session_id)
 
+    def _handle_quote_turn(self, formatted_quote: str) -> None:
+        """Insert a quoted turn excerpt into the composer draft."""
+        self.composer.insert_quote_draft(formatted_quote)
+
     def _handle_file_select(self, file_path: str) -> None:
         self.inspector_drawer.show_file(file_path)
 
     def _handle_send(self, text: str) -> None:
+        if self.on_send_prompt:
+            self.on_send_prompt(text)
         turn = self.state.add_turn(text)
         turn.is_deliberating = True
         self.timeline.render_turn(turn)
         self.timeline.start_running_tail("Thinking...")
         self.composer.set_running(True)
         self._sync_header_chrome()
-        if self.on_send_prompt:
-            self.on_send_prompt(text)
 
     def _handle_export(self) -> None:
         """Export the active session trace through the host callback."""
@@ -1680,12 +1685,6 @@ class MthApp(ui.element):
         self, text: str, attachments: list[MthAttachment]
     ) -> None:
         """Send a prompt with uploaded image or workspace file attachments to the host."""
-        turn = self.state.add_turn(text)
-        turn.is_deliberating = True
-        self.timeline.render_turn(turn)
-        self.timeline.start_running_tail("Thinking...")
-        self.composer.set_running(True)
-        self._sync_header_chrome()
         payload_attachments: list[dict[str, Any]] = []
         for att in attachments:
             if att.data_b64:
@@ -1708,6 +1707,12 @@ class MthApp(ui.element):
             self.on_send_with_attachments(text, payload_attachments)
         elif self.on_send_prompt is not None:
             self.on_send_prompt(text)
+        turn = self.state.add_turn(text)
+        turn.is_deliberating = True
+        self.timeline.render_turn(turn)
+        self.timeline.start_running_tail("Thinking...")
+        self.composer.set_running(True)
+        self._sync_header_chrome()
 
     def _handle_abort(self) -> None:
         self.composer.set_running(False)

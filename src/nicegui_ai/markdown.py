@@ -7,6 +7,58 @@ from nicegui import ui
 
 from nicegui_ai.code_block import CodeBlock
 
+# Full-width / CJK punctuation terminates a bare URL (DSH autolink-cjk-punctuation):
+# a URL in settled CJK prose ends before the following sentence punctuation.
+_CJK_PUNCTUATION = "、。．，；：！？…‥·・「」『』（）【】〈〉《》“”‘’"
+_URL_BODY = r"[^\s<>\"'`" + _CJK_PUNCTUATION + r"]"
+_AUTOLINK_TOKEN_RE = re.compile(
+    r"(?P<fence>```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))"
+    r"|(?P<code>`[^`\n]*`)"
+    r"|(?P<link>!?\[[^\]]*\]\(\S+\))"
+    r"|(?P<angle><(?:https?://|www\.)[^\s<>]+>)"
+    r"|(?P<html></?[a-zA-Z][^>]*>)"
+    r"|(?P<url>(?:https?://|www\.)" + _URL_BODY + r"+)"
+)
+_TRAILING_PUNCTUATION = ".,;:!?"
+_UNBALANCED_CLOSERS = {")": "(", "]": "[", "}": "{"}
+
+
+def _trim_bare_url(url: str) -> tuple[str, str]:
+    """Split trailing sentence punctuation from a bare URL."""
+    suffix = ""
+    while url:
+        last = url[-1]
+        if (
+            last in _TRAILING_PUNCTUATION
+            or last in _UNBALANCED_CLOSERS
+            and url.count(last) > url.count(_UNBALANCED_CLOSERS[last])
+        ):
+            suffix = last + suffix
+            url = url[:-1]
+        else:
+            break
+    return url, suffix
+
+
+def autolink_bare_urls(text: str) -> str:
+    """Link bare URLs in Markdown text, skipping code and existing links.
+
+    A bare URL ends at whitespace, at full-width/CJK punctuation, or before
+    trailing ASCII sentence punctuation, so a URL inside CJK prose links only
+    the URL and leaves the following sentence as text.
+    """
+
+    def _replace(match: re.Match[str]) -> str:
+        url = match.group("url")
+        if url is None:
+            return match.group(0)
+        trimmed, suffix = _trim_bare_url(url)
+        if trimmed.startswith("www."):
+            return f"[{trimmed}](http://{trimmed}){suffix}"
+        return f"<{trimmed}>{suffix}"
+
+    return _AUTOLINK_TOKEN_RE.sub(_replace, text)
+
 
 def parse_markdown_blocks(text: str) -> list[dict[str, Any]]:
     """Parse markdown text into sequential text blocks and code fence blocks.
@@ -106,7 +158,7 @@ class AiMarkdown(ui.element):
                 el = self._elements[i]
                 if old_b != new_b:
                     if new_b["type"] == "text" and isinstance(el, ui.markdown):
-                        el.set_content(new_b["content"])
+                        el.set_content(autolink_bare_urls(new_b["content"]))
                     elif new_b["type"] == "code" and isinstance(el, CodeBlock):
                         el.set_code(new_b["code"])
                     self._rendered_blocks[i] = new_b
@@ -116,7 +168,7 @@ class AiMarkdown(ui.element):
                 for j in range(common_len, len(new_blocks)):
                     b = new_blocks[j]
                     if b["type"] == "text":
-                        nel = ui.markdown(b["content"]).classes(
+                        nel = ui.markdown(autolink_bare_urls(b["content"])).classes(
                             "text-sm text-gray-200 prose prose-invert max-w-none leading-relaxed"
                         )
                         self._elements.append(nel)
@@ -137,7 +189,7 @@ class AiMarkdown(ui.element):
             with self:
                 for b in new_blocks:
                     if b["type"] == "text":
-                        tel = ui.markdown(b["content"]).classes(
+                        tel = ui.markdown(autolink_bare_urls(b["content"])).classes(
                             "text-sm text-gray-200 prose prose-invert max-w-none leading-relaxed"
                         )
                         self._elements.append(tel)

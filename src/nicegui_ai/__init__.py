@@ -18,7 +18,7 @@ from nicegui_ai.composer import AiComposer
 from nicegui_ai.drawer import SlideOverDrawer
 from nicegui_ai.header import FloatingHeader, TokenRing
 from nicegui_ai.icons import LucideIcon, get_lucide_svg
-from nicegui_ai.markdown import AiMarkdown, parse_markdown_blocks
+from nicegui_ai.markdown import AiMarkdown, autolink_bare_urls, parse_markdown_blocks
 from nicegui_ai.message import AgentMessage, UserMessage
 from nicegui_ai.model_selector import (
     ModelOption,
@@ -103,6 +103,7 @@ __all__ = [
     "antigravity",
     "get_lucide_svg",
     "mth",
+    "autolink_bare_urls",
     "parse_markdown_blocks",
     "setup_ai_theme",
 ]
