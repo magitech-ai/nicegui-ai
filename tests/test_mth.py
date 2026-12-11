@@ -549,7 +549,7 @@ def test_mth_session_drawer():
         on_new_session=lambda ws: new_sessions_created.append(ws),
         on_pin_session=lambda sid: pinned_sessions.append(sid),
         on_rename_session=lambda sid, title: renamed_sessions.append((sid, title)),
-        on_fork_session=lambda sid: forked_sessions.append(sid),
+        on_fork_session=lambda sid, tid: forked_sessions.append(sid),
         on_archive_session=lambda sid: archived_sessions.append(sid),
         on_delete_session=lambda sid: deleted_sessions.append(sid),
         on_open_settings=lambda: settings_opened.append(True),

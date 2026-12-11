@@ -93,15 +93,32 @@ def test_apply_ui_event_reads_arguments_and_nested_is_error() -> None:
         assert turn.tool_calls[0].status == ToolExecutionStatus.FAILED
 
 
-def test_fork_turn_invokes_host_on_fork_session() -> None:
-    """_handle_fork_turn delegates to on_fork_session instead of creating a local ghost."""
-    forked_ids: list[str] = []
+def test_fork_turn_forwards_turn_id_to_host() -> None:
+    """_handle_fork_turn sends (session, turn) to the host, never a ghost copy (#32)."""
+    forked: list[tuple[str, str | None]] = []
     with ui.column():
-        app = MthApp(on_fork_session=lambda sid: forked_ids.append(sid))
+        app = MthApp(on_fork_session=lambda sid, tid: forked.append((sid, tid)))
         sess = app.state.create_session(title="Live")
         turn = app.state.add_turn("hello")
         app._handle_fork_turn(turn.turn_id)
-    assert forked_ids == [sess.id]
+        assert len(app.state.sessions) == 1
+        # Session-drawer forks carry no turn id.
+        app.session_drawer._handle_fork(sess.id)
+    assert forked == [(sess.id, turn.turn_id), (sess.id, None)]
+
+
+def test_fork_turn_without_host_is_honest(monkeypatch: Any) -> None:
+    """Without a host callback, fork warns instead of creating a ghost session."""
+    notices: list[str] = []
+    monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
+    with ui.column():
+        app = MthApp()
+        sess = app.state.create_session(title="Live")
+        turn = app.state.add_turn("hello")
+        app._handle_fork_turn(turn.turn_id)
+    assert notices == ["Turn fork requires a connected host"]
+    assert len(app.state.sessions) == 1
+    assert sess in app.state.sessions
 
 
 def test_stats_payload_assigns_context_window() -> None:

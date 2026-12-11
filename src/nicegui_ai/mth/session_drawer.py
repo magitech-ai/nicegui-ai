@@ -234,7 +234,7 @@ class MthSessionDrawer(ui.element):
         on_new_session: Callable[[str], Any] | None = None,
         on_pin_session: Callable[[str], Any] | None = None,
         on_rename_session: Callable[[str, str], Any] | None = None,
-        on_fork_session: Callable[[str], Any] | None = None,
+        on_fork_session: Callable[[str, str | None], Any] | None = None,
         on_archive_session: Callable[[str], Any] | None = None,
         on_delete_session: Callable[[str], Any] | None = None,
         on_toggle_collapsed: Callable[[bool], Any] | None = None,
@@ -1072,7 +1072,7 @@ class MthSessionDrawer(ui.element):
 
     def _handle_fork(self, session_id: str) -> None:
         if self.on_fork_session:
-            self.on_fork_session(session_id)
+            self.on_fork_session(session_id, None)
         self._render_sessions()
 
     def _handle_archive(self, session_id: str) -> None:
