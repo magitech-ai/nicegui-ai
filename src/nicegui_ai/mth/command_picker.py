@@ -25,6 +25,13 @@ DEFAULT_COMMANDS: list[MthCommandItem] = [
         badge="Goal",
     ),
     MthCommandItem(
+        token="/compact",
+        name="Compact",
+        description="Compact session history and prune oversized tool results",
+        category="Context",
+        badge="Fold",
+    ),
+    MthCommandItem(
         token="/permission",
         name="Permission Preset",
         description="Configure execution authorization preset",

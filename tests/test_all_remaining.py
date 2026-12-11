@@ -191,6 +191,7 @@ def test_mth_adapter_all():
         "/model",
         "/plan",
         "/goal",
+        "/compact",
         "/permission",
         "/export",
         "/help",

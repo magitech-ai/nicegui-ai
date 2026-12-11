@@ -224,14 +224,19 @@ DEFAULT_SLASH_COMMANDS = [
     "/model",
     "/plan",
     "/goal",
+    "/compact",
     "/permission",
     "/export",
     "/help",
 ]
+#: Commands executed by the harness host (never intercepted locally); submission
+#: passes them through ``on_send`` to the host command registry.
+HOST_SLASH_COMMANDS = ["/compact"]
 SLASH_COMMAND_HELP = {
     "/model": "choose a model and reasoning effort",
     "/plan": "toggle outline-before-tools mode",
     "/goal": "set an autonomous goal",
+    "/compact": "compact session history and prune oversized tool results",
     "/permission": "change the permission preset",
     "/export": "export the current session",
     "/help": "list the available slash commands",
@@ -1281,7 +1286,7 @@ class MthComposer(ui.column):
 
     def _run_local_slash_command(self, cmd: str) -> bool:
         """Consume a composer-local slash command; return False for host prompts."""
-        if cmd not in DEFAULT_SLASH_COMMANDS:
+        if cmd not in DEFAULT_SLASH_COMMANDS or cmd in HOST_SLASH_COMMANDS:
             return False
         self.input.set_value("")
         self._notify_draft_change()
@@ -1301,18 +1306,22 @@ class MthComposer(ui.column):
         return True
 
     def _consume_unhandled_slash_command(self, text: str) -> bool:
-        """Intercept slash commands with no local action instead of sending them as prompts.
+        """Intercept slash commands with no local or host action instead of sending them.
 
-        Covers bare unknown tokens (``/compact``), advertised commands given
-        arguments, and custom advertised commands. The draft stays in the
-        input so the user can edit it. Ordinary sentences merely starting
-        with a slash word are still sent as prompts.
+        Host commands (``HOST_SLASH_COMMANDS``) pass through to ``on_send``
+        for the harness command registry. Everything else unhandled — bare
+        unknown tokens, advertised local commands given arguments, and
+        custom advertised commands — is intercepted with the draft preserved
+        for editing. Ordinary sentences merely starting with a slash word
+        are still sent as prompts.
         """
         stripped = text.strip()
         if not stripped.startswith("/"):
             return False
         parts = stripped.split()
         first = parts[0]
+        if first in HOST_SLASH_COMMANDS:
+            return False
         if first not in self.slash_commands and len(parts) != 1:
             return False
         ui.notify(f"Unhandled slash command: {first}", type="warning")
@@ -1322,6 +1331,10 @@ class MthComposer(ui.column):
         self.slash_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         if self._run_local_slash_command(cmd):
+            return
+        if cmd in HOST_SLASH_COMMANDS:
+            self.input.set_value(cmd)
+            self.submit()
             return
         self.input.set_value(f"{cmd} ")
 
