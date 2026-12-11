@@ -121,6 +121,35 @@ def test_fork_turn_without_host_is_honest(monkeypatch: Any) -> None:
     assert sess in app.state.sessions
 
 
+def test_usage_events_assign_context_window() -> None:
+    """A host `usage` event sets the meter denominator during normal chat (#31)."""
+    with ui.column():
+        app = MthApp()
+        assert app.composer.context_meter.visible is False
+        app.apply_ui_event(
+            "usage",
+            {
+                "inputTokens": 60000,
+                "outputTokens": 4000,
+                "totalTokens": 64000,
+                "contextWindow": 128000,
+            },
+            {"seq": 9, "payload": {}},
+        )
+        assert app.state.context_occupancy.context_window == 128000
+        assert app.state.context_occupancy.used_tokens == 64000
+        assert app.state.context_occupancy.percent() == 50.0
+        assert app.composer.context_meter.visible is True
+
+        # A malformed window on a later usage event never clobbers a real one.
+        app.apply_ui_event(
+            "usage",
+            {"totalTokens": 1, "contextWindow": "n/a"},
+            {"seq": 10, "payload": {}},
+        )
+        assert app.state.context_occupancy.context_window == 128000
+
+
 def test_stats_payload_assigns_context_window() -> None:
     """Host stats contextWindow feeds the composer occupancy denominator (#31)."""
     with ui.column():

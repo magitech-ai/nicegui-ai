@@ -13,7 +13,6 @@ from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
 from .state import (
     MthAttachment,
-    MthCommandItem,
     MthContextOccupancy,
     MthGoalState,
     MthModelOption,
@@ -1085,10 +1084,6 @@ class MthComposer(ui.column):
         if self.on_plan_toggle:
             self.on_plan_toggle(self.plan_mode)
 
-    def _handle_command_picker_select(self, cmd: MthCommandItem) -> None:
-        self.set_text(f"{cmd.token} ")
-        self.input.run_method("focus")
-
     def _render_attachments(self) -> None:
         self.attachment_rail.clear()
         if not self.attachments:
@@ -1305,6 +1300,24 @@ class MthComposer(ui.column):
             self._open_help_dialog()
         return True
 
+    def _consume_unhandled_slash_command(self, text: str) -> bool:
+        """Intercept slash commands with no local action instead of sending them as prompts.
+
+        Covers bare unknown tokens (``/compact``), advertised commands given
+        arguments, and custom advertised commands. The draft stays in the
+        input so the user can edit it. Ordinary sentences merely starting
+        with a slash word are still sent as prompts.
+        """
+        stripped = text.strip()
+        if not stripped.startswith("/"):
+            return False
+        parts = stripped.split()
+        first = parts[0]
+        if first not in self.slash_commands and len(parts) != 1:
+            return False
+        ui.notify(f"Unhandled slash command: {first}", type="warning")
+        return True
+
     def _select_slash_command(self, cmd: str) -> None:
         self.slash_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
@@ -1378,6 +1391,8 @@ class MthComposer(ui.column):
         self.slash_container.classes(add="hidden")
         self.hint_label.classes(add="hidden")
         if self._run_local_slash_command(text.strip()):
+            return
+        if self._consume_unhandled_slash_command(text):
             return
         submitted_attachments = list(self.attachments)
         self.pending_submission = (text, submitted_attachments)

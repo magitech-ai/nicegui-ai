@@ -26,7 +26,7 @@ from nicegui_ai.antigravity.title_bar import TitleBar
 from nicegui_ai.composer import AiComposer
 from nicegui_ai.demo import DemoStreamFactory, demo_page
 from nicegui_ai.gallery import gallery_page
-from nicegui_ai.mth.command_picker import MthCommandFastpicker
+from nicegui_ai.mth.command_picker import DEFAULT_COMMANDS
 from nicegui_ai.mth.composer import MthComposer
 from nicegui_ai.mth.context_meter import MthContextMeter
 from nicegui_ai.mth.inspector_drawer import MthChangesPanel, MthInspectorDrawer
@@ -187,9 +187,14 @@ def test_title_bar_all():
 
 
 def test_mth_adapter_all():
-
-    picker = MthCommandFastpicker()
-    assert picker is not None
+    assert {cmd.token for cmd in DEFAULT_COMMANDS} == {
+        "/model",
+        "/plan",
+        "/goal",
+        "/permission",
+        "/export",
+        "/help",
+    }
 
 
 def test_mth_composer_all():

@@ -423,16 +423,11 @@ class MthFileTree(ui.column):
                     ui.icon("folder_open", size="16px").style(
                         "color: var(--mg-accent-solar-text);"
                     )
-                    ui.label(
-                        self.current_dir.resolve().name or str(self.current_dir)
-                    ).classes(
+                    ui.label(self.current_dir.name or str(self.current_dir)).classes(
                         "mth-font-mono text-xs mth-ink-primary font-semibold truncate"
                     )
                 with ui.row().classes("items-center gap-0.5 shrink-0"):
-                    if (
-                        self.current_dir.resolve()
-                        != Path(self.workspace_root).resolve()
-                    ):
+                    if str(self.current_dir) != str(Path(self.workspace_root)):
                         ui.button(icon="arrow_upward", on_click=self._go_up).props(
                             "dense flat round size=xs"
                         ).classes("mth-ink-secondary").tooltip("Parent folder")

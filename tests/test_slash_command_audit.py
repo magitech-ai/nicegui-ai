@@ -66,3 +66,29 @@ def test_permission_and_help_slash_commands_do_real_local_work() -> None:
         ]
         assert any("/help" in text for text in labels)
         assert any("/model" in text for text in labels)
+
+
+def test_unhandled_slash_commands_are_intercepted_not_sent(
+    monkeypatch: Any,
+) -> None:
+    """Bare unknown tokens and advertised commands with args never reach on_send (#29)."""
+    notices: list[str] = []
+    sent: list[str] = []
+    monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
+    with ui.column():
+        composer = MthComposer(on_send=sent.append)
+        for text in ("/compact", "/clear", "/unknown", "/model gpt-4"):
+            composer.input.value = text
+            composer.submit()
+            assert composer.input.value == text  # draft preserved for editing
+        composer.input.value = "please run /compact later"
+        composer.submit()
+        composer.input.value = "/usr/bin/python script.py"
+        composer.submit()
+    assert sent == ["please run /compact later", "/usr/bin/python script.py"]
+    assert notices == [
+        "Unhandled slash command: /compact",
+        "Unhandled slash command: /clear",
+        "Unhandled slash command: /unknown",
+        "Unhandled slash command: /model",
+    ]
