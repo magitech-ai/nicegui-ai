@@ -146,9 +146,9 @@ def test_drawer_nav_pin_unpins_panel_into_more_menu() -> None:
         assert drawer.unpinned_panels == set()
 
 
-def test_builtin_automations_label_matches_dsh() -> None:
-    titles = {plugin.id: plugin.title for plugin in BUILTIN_UI_PLUGINS}
-    assert titles["automations"] == "Automation tasks"
+def test_builtin_plugins_have_no_dead_stub_panels() -> None:
+    """Automations/liveshare are host-owned inline views, not built-in dead stubs (#30)."""
+    assert [plugin.id for plugin in BUILTIN_UI_PLUGINS] == ["plugins"]
 
 
 def test_composer_placeholder_matches_dsh_copy() -> None:
@@ -398,18 +398,16 @@ def test_theme_brands_connection_popup() -> None:
     assert "--mg-surface-elevated" in MTH_THEME_CSS
 
 
-def test_fork_turn_session_is_not_stuck_draft() -> None:
-    """Forking copies turns directly; the fork must clear the draft flag."""
+def test_fork_turn_uses_host_instead_of_a_local_copy() -> None:
+    """Turn fork delegates to the host; no local 'Branch of' ghost is made (#32)."""
+    forked: list[tuple[str, str]] = []
     with ui.column():
-        app = MthApp()
-        app.state.create_session(title="Origin")
+        app = MthApp(on_fork_session=lambda sid, tid: forked.append((sid, tid or "")))
+        origin = app.state.create_session(title="Origin")
         turn = app.state.add_turn("first prompt")
         app._handle_fork_turn(turn.turn_id)
-    forked = app.state.get_active_session()
-    assert forked is not None
-    assert forked.title.startswith("Branch of")
-    assert forked.turns
-    assert forked.draft is False
+    assert forked == [(origin.id, turn.turn_id)]
+    assert len(app.state.sessions) == 1
 
 
 def test_app_forwards_build_version_to_drawer() -> None:

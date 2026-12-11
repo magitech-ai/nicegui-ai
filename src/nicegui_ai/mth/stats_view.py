@@ -10,12 +10,25 @@ from nicegui import ui
 from .stats_pills import format_duration
 
 
+def _as_int(value: Any) -> int:
+    """Read a host-supplied numeric field without letting bad stats crash the UI."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 class MthStatsView(ui.column):
     """Per-turn and per-step context, timing, cache, and cost breakdown view."""
 
-    def __init__(self, on_refresh: Callable[[], Any] | None = None) -> None:
+    def __init__(
+        self,
+        on_refresh: Callable[[], Any] | None = None,
+        on_context_window: Callable[[int], Any] | None = None,
+    ) -> None:
         super().__init__()
         self.on_refresh = on_refresh
+        self.on_context_window = on_context_window
         self.stats_data: dict[str, Any] = {}
         self.scope: str = "turns"  # "turns" | "steps"
         self.classes("w-full flex-grow overflow-hidden flex flex-col px-6 py-4 gap-3")
@@ -58,8 +71,8 @@ class MthStatsView(ui.column):
             with ui.row().classes("w-full max-w-5xl mx-auto gap-2 flex-wrap"):
                 cache_pct = summary.get("cacheHitPercent")
                 cache_str = f"{cache_pct}%" if cache_pct is not None else "N/A"
-                ctx_used = int(summary.get("contextTokens", 0))
-                ctx_win = int(summary.get("contextWindow", 0))
+                ctx_used = _as_int(summary.get("contextTokens", 0))
+                ctx_win = _as_int(summary.get("contextWindow", 0))
                 ctx_str = (
                     f"{ctx_used:,} / {ctx_win:,}" if ctx_win > 0 else f"{ctx_used:,}"
                 )
@@ -141,8 +154,12 @@ class MthStatsView(ui.column):
         self._build_ui()
 
     def set_stats(self, data: Mapping[str, Any]) -> None:
-        """Replace displayed stats payload and repaint."""
+        """Replace displayed stats payload, publish its context window, and repaint."""
         self.stats_data = dict(data)
+        summary = dict(self.stats_data.get("summary") or {})
+        window = _as_int(summary.get("contextWindow", 0))
+        if window > 0 and self.on_context_window is not None:
+            self.on_context_window(window)
         self._build_ui()
 
 

@@ -1,6 +1,6 @@
 """Tests for mth composer, timeline, stats_pills, context_meter, command_picker modules."""
 
-from nicegui_ai.mth.command_picker import MthCommandFastpicker
+from nicegui_ai.mth.command_picker import DEFAULT_COMMANDS
 from nicegui_ai.mth.composer import MthComposer
 from nicegui_ai.mth.context_meter import MthContextMeter
 from nicegui_ai.mth.state import MthSessionStats
@@ -34,9 +34,15 @@ def test_mth_context_meter_init():
     assert meter is not None
 
 
-def test_mth_command_picker_init():
-    picker = MthCommandFastpicker()
-    assert picker is not None
+def test_mth_command_catalog_init():
+    assert {cmd.token for cmd in DEFAULT_COMMANDS} == {
+        "/model",
+        "/plan",
+        "/goal",
+        "/permission",
+        "/export",
+        "/help",
+    }
 
 
 def test_mth_stats_pills_update_metrics_displays_live_telemetry():

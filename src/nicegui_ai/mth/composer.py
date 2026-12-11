@@ -13,7 +13,6 @@ from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
 from .state import (
     MthAttachment,
-    MthCommandItem,
     MthContextOccupancy,
     MthGoalState,
     MthModelOption,
@@ -220,6 +219,24 @@ DEFAULT_PLACEHOLDER = "Describe what you want to build, / commands, @ files or s
 #: DSH active-conversation composer placeholder (switched in once turns exist).
 ACTIVE_PLACEHOLDER = "Message or run a task, / commands, @ files or sessions"
 
+#: Only commands with a local action or a wired host callback are advertised.
+DEFAULT_SLASH_COMMANDS = [
+    "/model",
+    "/plan",
+    "/goal",
+    "/permission",
+    "/export",
+    "/help",
+]
+SLASH_COMMAND_HELP = {
+    "/model": "choose a model and reasoning effort",
+    "/plan": "toggle outline-before-tools mode",
+    "/goal": "set an autonomous goal",
+    "/permission": "change the permission preset",
+    "/export": "export the current session",
+    "/help": "list the available slash commands",
+}
+
 
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""
@@ -279,16 +296,8 @@ class MthComposer(ui.column):
         self.last_submitted_attachments: list[MthAttachment] = []
         self.pending_submission: tuple[str, list[MthAttachment]] | None = None
 
-        self.slash_commands = slash_commands or [
-            "/model",
-            "/plan",
-            "/goal",
-            "/compact",
-            "/permission",
-            "/clear",
-            "/export",
-            "/help",
-        ]
+        self.slash_commands = slash_commands or list(DEFAULT_SLASH_COMMANDS)
+        self.help_dialog: Any = None
         self.is_running = False
         self.current_model = current_model
         self.available_models: list[MthModelOption] = list(available_models or [])
@@ -417,14 +426,6 @@ class MthComposer(ui.column):
                                 ui.menu_item(
                                     "Slash commands (/)",
                                     on_click=self._toggle_slash_commands,
-                                ).classes(
-                                    "text-xs mth-row-hover px-2.5 py-1.5 rounded-lg"
-                                )
-                                ui.menu_item(
-                                    "Compact context (/compact)",
-                                    on_click=lambda: self._select_slash_command(
-                                        "/compact"
-                                    ),
                                 ).classes(
                                     "text-xs mth-row-hover px-2.5 py-1.5 rounded-lg"
                                 )
@@ -1083,10 +1084,6 @@ class MthComposer(ui.column):
         if self.on_plan_toggle:
             self.on_plan_toggle(self.plan_mode)
 
-    def _handle_command_picker_select(self, cmd: MthCommandItem) -> None:
-        self.set_text(f"{cmd.token} ")
-        self.input.run_method("focus")
-
     def _render_attachments(self) -> None:
         self.attachment_rail.clear()
         if not self.attachments:
@@ -1262,20 +1259,69 @@ class MthComposer(ui.column):
                 self.hint_label.classes(add="hidden")
         self._notify_draft_change()
 
+    def _open_help_dialog(self) -> None:
+        """Show every advertised slash command with its real local action."""
+        with (
+            ui.dialog() as dialog,
+            ui.card().classes(
+                "w-[420px] max-w-[92vw] mth-elevated p-4 rounded-2xl gap-3"
+            ),
+        ):
+            ui.label("Slash commands").classes("text-sm font-semibold mth-ink-primary")
+            with ui.column().classes("w-full gap-1"):
+                for command in self.slash_commands:
+                    ui.label(
+                        f"{command} — {SLASH_COMMAND_HELP.get(command, 'host command')}"
+                    ).classes("text-xs mth-ink-secondary")
+            ui.button("Close", on_click=dialog.close).props(
+                "dense flat no-caps size=sm"
+            )
+        self.help_dialog = dialog
+        dialog.open()
+
+    def _run_local_slash_command(self, cmd: str) -> bool:
+        """Consume a composer-local slash command; return False for host prompts."""
+        if cmd not in DEFAULT_SLASH_COMMANDS:
+            return False
+        self.input.set_value("")
+        self._notify_draft_change()
+        if cmd == "/model":
+            self._open_model_dialog()
+        elif cmd == "/plan":
+            self._toggle_plan_mode()
+        elif cmd == "/goal":
+            self._open_goal_dialog()
+        elif cmd == "/permission":
+            self._permission_menu.open()
+        elif cmd == "/export":
+            if self.on_export is not None:
+                self.on_export()
+        elif cmd == "/help":
+            self._open_help_dialog()
+        return True
+
+    def _consume_unhandled_slash_command(self, text: str) -> bool:
+        """Intercept slash commands with no local action instead of sending them as prompts.
+
+        Covers bare unknown tokens (``/compact``), advertised commands given
+        arguments, and custom advertised commands. The draft stays in the
+        input so the user can edit it. Ordinary sentences merely starting
+        with a slash word are still sent as prompts.
+        """
+        stripped = text.strip()
+        if not stripped.startswith("/"):
+            return False
+        parts = stripped.split()
+        first = parts[0]
+        if first not in self.slash_commands and len(parts) != 1:
+            return False
+        ui.notify(f"Unhandled slash command: {first}", type="warning")
+        return True
+
     def _select_slash_command(self, cmd: str) -> None:
         self.slash_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
-        if cmd == "/model":
-            self.input.set_value("")
-            self._open_model_dialog()
-            return
-        if cmd == "/plan":
-            self.input.set_value("")
-            self._toggle_plan_mode()
-            return
-        if cmd == "/goal":
-            self.input.set_value("")
-            self._open_goal_dialog()
+        if self._run_local_slash_command(cmd):
             return
         self.input.set_value(f"{cmd} ")
 
@@ -1344,26 +1390,9 @@ class MthComposer(ui.column):
         self.ref_popover.classes(add="hidden")
         self.slash_container.classes(add="hidden")
         self.hint_label.classes(add="hidden")
-        if text == "/model":
-            self.input.set_value("")
-            self._notify_draft_change()
-            self._open_model_dialog()
+        if self._run_local_slash_command(text.strip()):
             return
-        if text == "/plan":
-            self.input.set_value("")
-            self._notify_draft_change()
-            self._toggle_plan_mode()
-            return
-        if text == "/goal":
-            self.input.set_value("")
-            self._notify_draft_change()
-            self._open_goal_dialog()
-            return
-        if text == "/export":
-            self.input.set_value("")
-            self._notify_draft_change()
-            if self.on_export is not None:
-                self.on_export()
+        if self._consume_unhandled_slash_command(text):
             return
         submitted_attachments = list(self.attachments)
         self.pending_submission = (text, submitted_attachments)

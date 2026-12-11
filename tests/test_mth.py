@@ -3,14 +3,13 @@
 from typing import Any
 
 from nicegui_ai.mth.app import MthApp
-from nicegui_ai.mth.command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
+from nicegui_ai.mth.command_picker import DEFAULT_COMMANDS
 from nicegui_ai.mth.composer import MthComposer, MthModelSelectDialog
 from nicegui_ai.mth.context_meter import MthContextBreakdownDialog, MthContextMeter
 from nicegui_ai.mth.session_drawer import MthSessionDrawer
 from nicegui_ai.mth.state import (
     MthAppState,
     MthAttachment,
-    MthCommandItem,
     MthContextOccupancy,
     MthModelOption,
     MthSession,
@@ -377,34 +376,10 @@ def test_mth_context_meter_and_breakdown_dialog():
     assert dialog.occupancy == occ
 
 
-def test_mth_command_fastpicker():
-    """Verify MthCommandFastpicker search filtering, category grouping, and selection."""
-    selected_commands: list[MthCommandItem] = []
-    picker = MthCommandFastpicker(
-        commands=DEFAULT_COMMANDS,
-        on_select=lambda cmd: selected_commands.append(cmd),
-    )
-
-    # All commands when query is empty
-    assert len(picker._get_filtered_commands()) == len(DEFAULT_COMMANDS)
-
-    # Filter by slash token
-    picker.filter_text = "/pla"
-    filtered = picker._get_filtered_commands()
-    assert len(filtered) == 1
-    assert filtered[0].token == "/plan"
-
-    # Filter by description
-    picker.filter_text = "checkpoint"
-    filtered_desc = picker._get_filtered_commands()
-    assert len(filtered_desc) == 1
-    assert filtered_desc[0].token == "/compact"
-
-    # Enter key selection
-    picker.filter_text = "/goal"
-    picker._on_enter(None)
-    assert len(selected_commands) == 1
-    assert selected_commands[0].token == "/goal"
+def test_default_command_catalog_lists_only_implemented_commands():
+    """The catalog feeding the composer popover advertises no unimplemented token (#34)."""
+    tokens = {cmd.token for cmd in DEFAULT_COMMANDS}
+    assert tokens == {"/model", "/plan", "/goal", "/permission", "/export", "/help"}
 
 
 def test_mth_model_select_dialog():
@@ -549,7 +524,7 @@ def test_mth_session_drawer():
         on_new_session=lambda ws: new_sessions_created.append(ws),
         on_pin_session=lambda sid: pinned_sessions.append(sid),
         on_rename_session=lambda sid, title: renamed_sessions.append((sid, title)),
-        on_fork_session=lambda sid: forked_sessions.append(sid),
+        on_fork_session=lambda sid, tid: forked_sessions.append(sid),
         on_archive_session=lambda sid: archived_sessions.append(sid),
         on_delete_session=lambda sid: deleted_sessions.append(sid),
         on_open_settings=lambda: settings_opened.append(True),

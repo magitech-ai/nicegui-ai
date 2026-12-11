@@ -40,10 +40,10 @@ nicegui-ai-demo = "nicegui_ai.demo:main"
 nicegui-antigravity = "nicegui_ai.antigravity.app:main"
 nicegui-ai-antigravity = "nicegui_ai.antigravity.app:main"
 
-[project.entry-points."nicegui_ai.mth.ui_plugins"]
+[project.entry-points."nicegui_ai.ui_plugins"]
 builtins = "nicegui_ai.mth.plugins:builtins"
 
-[project.entry-points."nicegui_ai.mth.ui_bundles"]
+[project.entry-points."nicegui_ai.ui_bundles"]
 builtins = "nicegui_ai.mth.ui_bundles:builtin_mth_ui_bundles"
 
 [project.urls]

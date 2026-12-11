@@ -20,7 +20,7 @@ from .brand import (
     spark_lockup_html,
     spark_mark_html,
 )
-from .command_picker import DEFAULT_COMMANDS, MthCommandFastpicker
+from .command_picker import DEFAULT_COMMANDS
 from .composer import MthComposer, MthModelSelectDialog
 from .context_meter import MthContextBreakdownDialog, MthContextMeter
 from .forge_panel import MthForgePanel
@@ -118,7 +118,6 @@ __all__ = [
     "MthApprovalPanel",
     "MthAssistantBubble",
     "MthAttachment",
-    "MthCommandFastpicker",
     "MthCommandItem",
     "MthCompactionItem",
     "MthComposer",

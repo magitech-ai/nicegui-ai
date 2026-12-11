@@ -1,0 +1,94 @@
+"""Advertised-slash-command probes (nicegui-ai issue #29)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from nicegui import ui
+
+from nicegui_ai.mth.composer import DEFAULT_SLASH_COMMANDS, MthComposer
+
+
+def test_default_slash_commands_are_all_wired(monkeypatch: Any) -> None:
+    """Every advertised command has a real local action; absent ones are not advertised."""
+    opened: list[str] = []
+    with ui.column():
+        composer = MthComposer()
+        for name in (
+            "_open_model_dialog",
+            "_toggle_plan_mode",
+            "_open_goal_dialog",
+            "_open_help_dialog",
+        ):
+            monkeypatch.setattr(
+                composer,
+                name,
+                lambda n=name: opened.append(n),  # type: ignore[no-untyped-def]
+            )
+        for command in DEFAULT_SLASH_COMMANDS:
+            assert composer._run_local_slash_command(command) is True
+        assert composer._run_local_slash_command("/compact") is False
+        assert composer._run_local_slash_command("/clear") is False
+        assert composer.input.value == ""
+    assert len(opened) == 4
+    assert "/compact" not in composer.slash_commands
+    assert "/clear" not in composer.slash_commands
+
+
+def test_slash_menu_and_submit_consume_export_with_trailing_space() -> None:
+    """The menu's `'/export '` insertion and typed input both call the host, not the LLM."""
+    calls: list[str] = []
+    with ui.column():
+        composer = MthComposer(on_export=lambda: calls.append("export"))
+        composer._select_slash_command("/export")
+        assert calls == ["export"]
+        assert composer.input.value == ""
+
+        composer.input.value = "/export "
+        composer.submit()
+        assert calls == ["export", "export"]
+        assert composer.input.value == ""
+
+
+def test_permission_and_help_slash_commands_do_real_local_work() -> None:
+    """`/permission` opens the preset menu and `/help` lists every advertised command."""
+    with ui.column():
+        composer = MthComposer()
+        composer._select_slash_command("/permission")
+        assert composer._permission_menu.value is True
+
+        composer._select_slash_command("/help")
+        assert composer.help_dialog.value is True
+        labels = [
+            str(getattr(element, "text", ""))
+            for element in composer.help_dialog.descendants()
+            if element.__class__.__name__ == "Label"
+        ]
+        assert any("/help" in text for text in labels)
+        assert any("/model" in text for text in labels)
+
+
+def test_unhandled_slash_commands_are_intercepted_not_sent(
+    monkeypatch: Any,
+) -> None:
+    """Bare unknown tokens and advertised commands with args never reach on_send (#29)."""
+    notices: list[str] = []
+    sent: list[str] = []
+    monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
+    with ui.column():
+        composer = MthComposer(on_send=sent.append)
+        for text in ("/compact", "/clear", "/unknown", "/model gpt-4"):
+            composer.input.value = text
+            composer.submit()
+            assert composer.input.value == text  # draft preserved for editing
+        composer.input.value = "please run /compact later"
+        composer.submit()
+        composer.input.value = "/usr/bin/python script.py"
+        composer.submit()
+    assert sent == ["please run /compact later", "/usr/bin/python script.py"]
+    assert notices == [
+        "Unhandled slash command: /compact",
+        "Unhandled slash command: /clear",
+        "Unhandled slash command: /unknown",
+        "Unhandled slash command: /model",
+    ]

@@ -251,7 +251,7 @@ class MthApp(ui.element):
         on_open_deliverable_host: Callable[[MthDeliverableItem], Any] | None = None,
         on_select_session: Callable[[str], Any] | None = None,
         on_new_session: Callable[[str], Any] | None = None,
-        on_fork_session: Callable[[str], Any] | None = None,
+        on_fork_session: Callable[[str, str | None], Any] | None = None,
         on_delete_session: Callable[[str], Any] | None = None,
         on_pin_session: Callable[[str], Any] | None = None,
         on_rename_session: Callable[[str, str], Any] | None = None,
@@ -309,8 +309,8 @@ class MthApp(ui.element):
                 return builtins()
 
             base_bundle = MthUiBundle(
-                id="mth-base-ui",
-                title="MTH Base UI",
+                id="magimoire-base-ui",
+                title="Magimoire Base UI",
                 providers=(_builtin_provider,),
             )
             all_bundles = (
@@ -415,7 +415,7 @@ class MthApp(ui.element):
                 on_new_session=self._handle_new_session,
                 on_pin_session=self._handle_pin_session,
                 on_rename_session=self._handle_rename_session,
-                on_fork_session=self._handle_fork_session,
+                on_fork_session=lambda sid, _tid: self._handle_fork_session(sid),
                 on_archive_session=self._handle_archive_session,
                 on_delete_session=self._handle_delete_session,
                 on_toggle_collapsed=self._handle_sidebar_toggle,
@@ -644,7 +644,10 @@ class MthApp(ui.element):
                     )
                     self.trajectory_view = MthTrajectoryView()
                     self.trajectory_view.set_visibility(False)
-                    self.stats_view = MthStatsView(on_refresh=self.on_refresh_stats)
+                    self.stats_view = MthStatsView(
+                        on_refresh=self.on_refresh_stats,
+                        on_context_window=self._handle_context_window,
+                    )
                     self.stats_view.set_visibility(False)
 
                     self.composer_wrapper = ui.column().classes(
@@ -807,6 +810,11 @@ class MthApp(ui.element):
         if is_stats and self.on_refresh_stats is not None:
             self.on_refresh_stats()
         self._sync_header_chrome()
+
+    def _handle_context_window(self, window: int) -> None:
+        """Publish the host stats context window to the composer's occupancy meter."""
+        self.state.context_occupancy.context_window = window
+        self.composer.update_context_occupancy(self.state.context_occupancy)
 
     def apply_capabilities(self, capabilities: MthCapabilities) -> None:
         """Apply live host capability flags to the inspector, session drawer, and voice chrome."""
@@ -1026,6 +1034,13 @@ class MthApp(ui.element):
             self.state.metrics.output_tokens += out_tok
             self.composer.update_metrics(self.state.metrics)
             self.state.context_occupancy.used_tokens = total_tok
+            window_value = payload.get("contextWindow", payload.get("context_window"))
+            try:
+                window_tok = int(window_value) if window_value is not None else 0
+            except (TypeError, ValueError):
+                window_tok = 0
+            if window_tok > 0:
+                self.state.context_occupancy.context_window = window_tok
             self.composer.update_context_occupancy(self.state.context_occupancy)
         elif kind == "error":
             err_msg = str(
@@ -1595,7 +1610,7 @@ class MthApp(ui.element):
             self._sync_header_chrome()
             self._sync_status_badge()
         if self.on_fork_session:
-            self.on_fork_session(session_id)
+            self.on_fork_session(session_id, None)
 
     def _handle_archive_session(self, session_id: str) -> None:
         self.state.archive_session(session_id)
@@ -1848,27 +1863,14 @@ class MthApp(ui.element):
             self.on_abort_turn()
 
     def _handle_fork_turn(self, turn_id: str) -> None:
-        """Fork active session at a specific historical turn."""
+        """Fork at a historical turn through the host; never make a ghost copy."""
         sess = self.state.get_active_session()
-        if sess:
-            if self.on_fork_session is not None:
-                self.on_fork_session(sess.id)
-                return
-            forked = self.state.create_session(
-                title=f"Branch of {sess.title}", workspace=sess.workspace
-            )
-            for t in sess.turns:
-                forked.turns.append(t)
-                if t.turn_id == turn_id:
-                    break
-            if forked.turns:
-                forked.draft = False
-            self.session_drawer.sessions = self.state.sessions
-            self.session_drawer.active_session_id = forked.id
-            self.session_drawer._render_sessions()
-            self.title_label.set_text(forked.title)
-            self.timeline.render_session(forked)
-            self._sync_header_chrome()
+        if sess is None:
+            return
+        if self.on_fork_session is not None:
+            self.on_fork_session(sess.id, turn_id)
+            return
+        ui.notify("Turn fork requires a connected host", type="warning")
 
     def _handle_edit_prompt(self, text: str) -> None:
         """Set user text back into composer for editing and retrying."""

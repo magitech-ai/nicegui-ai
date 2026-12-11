@@ -9,6 +9,8 @@ from nicegui import ui
 from nicegui_ai.mth.app import MthApp
 from nicegui_ai.mth.composer import MthComposer
 from nicegui_ai.mth.inspector_drawer import MthBrowserPanel
+from nicegui_ai.mth.plugins import MthUiPlugin
+from nicegui_ai.mth.session_drawer import MthSessionDrawer
 from nicegui_ai.mth.state import (
     MthAppState,
     MthAttachment,
@@ -91,15 +93,78 @@ def test_apply_ui_event_reads_arguments_and_nested_is_error() -> None:
         assert turn.tool_calls[0].status == ToolExecutionStatus.FAILED
 
 
-def test_fork_turn_invokes_host_on_fork_session() -> None:
-    """_handle_fork_turn delegates to on_fork_session instead of creating a local ghost."""
-    forked_ids: list[str] = []
+def test_fork_turn_forwards_turn_id_to_host() -> None:
+    """_handle_fork_turn sends (session, turn) to the host, never a ghost copy (#32)."""
+    forked: list[tuple[str, str | None]] = []
     with ui.column():
-        app = MthApp(on_fork_session=lambda sid: forked_ids.append(sid))
+        app = MthApp(on_fork_session=lambda sid, tid: forked.append((sid, tid)))
         sess = app.state.create_session(title="Live")
         turn = app.state.add_turn("hello")
         app._handle_fork_turn(turn.turn_id)
-    assert forked_ids == [sess.id]
+        assert len(app.state.sessions) == 1
+        # Session-drawer forks carry no turn id.
+        app.session_drawer._handle_fork(sess.id)
+    assert forked == [(sess.id, turn.turn_id), (sess.id, None)]
+
+
+def test_fork_turn_without_host_is_honest(monkeypatch: Any) -> None:
+    """Without a host callback, fork warns instead of creating a ghost session."""
+    notices: list[str] = []
+    monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
+    with ui.column():
+        app = MthApp()
+        sess = app.state.create_session(title="Live")
+        turn = app.state.add_turn("hello")
+        app._handle_fork_turn(turn.turn_id)
+    assert notices == ["Turn fork requires a connected host"]
+    assert len(app.state.sessions) == 1
+    assert sess in app.state.sessions
+
+
+def test_usage_events_assign_context_window() -> None:
+    """A host `usage` event sets the meter denominator during normal chat (#31)."""
+    with ui.column():
+        app = MthApp()
+        assert app.composer.context_meter.visible is False
+        app.apply_ui_event(
+            "usage",
+            {
+                "inputTokens": 60000,
+                "outputTokens": 4000,
+                "totalTokens": 64000,
+                "contextWindow": 128000,
+            },
+            {"seq": 9, "payload": {}},
+        )
+        assert app.state.context_occupancy.context_window == 128000
+        assert app.state.context_occupancy.used_tokens == 64000
+        assert app.state.context_occupancy.percent() == 50.0
+        assert app.composer.context_meter.visible is True
+
+        # A malformed window on a later usage event never clobbers a real one.
+        app.apply_ui_event(
+            "usage",
+            {"totalTokens": 1, "contextWindow": "n/a"},
+            {"seq": 10, "payload": {}},
+        )
+        assert app.state.context_occupancy.context_window == 128000
+
+
+def test_stats_payload_assigns_context_window() -> None:
+    """Host stats contextWindow feeds the composer occupancy denominator (#31)."""
+    with ui.column():
+        app = MthApp()
+        app.stats_view.set_stats(
+            {"summary": {"contextWindow": 128000, "contextTokens": 32000}}
+        )
+        assert app.state.context_occupancy.context_window == 128000
+        assert app.composer.context_occupancy is app.state.context_occupancy
+        app.state.context_occupancy.used_tokens = 64000
+        assert app.state.context_occupancy.percent() == 50.0
+
+        # A malformed or absent window never clobbers a real host value.
+        app.stats_view.set_stats({"summary": {"contextWindow": "n/a"}})
+        assert app.state.context_occupancy.context_window == 128000
 
 
 def test_recommendations_and_preset_change_callbacks() -> None:
@@ -187,16 +252,22 @@ def test_session_drawer_plugin_nav_gated_by_capabilities() -> None:
     Covers the unwired capability gate: previously these controls were always
     shown regardless of capabilities.
     """
+    plugins = [
+        MthUiPlugin("plugins", "Plugins", "extension", lambda *_: None),
+        MthUiPlugin("automations", "Automation tasks", "schedule", lambda *_: None),
+        MthUiPlugin("liveshare", "Liveshare", "share", lambda *_: None, "more"),
+    ]
     with ui.column():
-        app = MthApp()
-        drawer = app.session_drawer
+        drawer = MthSessionDrawer(
+            sessions=[], ui_plugins=plugins, on_navigate=lambda _target: None
+        )
 
         # Default capabilities: all optional chrome hidden.
         for pid in ("plugins", "automations", "liveshare"):
             assert pid not in drawer._nav_rows
 
         # Enable the capabilities; nav entries must be rebuilt and shown.
-        app.apply_capabilities(
+        drawer.set_capabilities(
             MthCapabilities(
                 plugins=True,
                 automations=True,
@@ -214,6 +285,6 @@ def test_session_drawer_plugin_nav_gated_by_capabilities() -> None:
             assert pid in drawer._nav_rows
 
         # Turning the capabilities off hides them again.
-        app.apply_capabilities(MthCapabilities())
+        drawer.set_capabilities(MthCapabilities())
         for pid in ("plugins", "automations", "liveshare"):
             assert pid not in drawer._nav_rows
