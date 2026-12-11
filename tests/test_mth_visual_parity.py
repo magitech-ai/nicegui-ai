@@ -146,9 +146,9 @@ def test_drawer_nav_pin_unpins_panel_into_more_menu() -> None:
         assert drawer.unpinned_panels == set()
 
 
-def test_builtin_automations_label_matches_dsh() -> None:
-    titles = {plugin.id: plugin.title for plugin in BUILTIN_UI_PLUGINS}
-    assert titles["automations"] == "Automation tasks"
+def test_builtin_plugins_have_no_dead_stub_panels() -> None:
+    """Automations/liveshare are host-owned inline views, not built-in dead stubs (#30)."""
+    assert [plugin.id for plugin in BUILTIN_UI_PLUGINS] == ["plugins"]
 
 
 def test_composer_placeholder_matches_dsh_copy() -> None:

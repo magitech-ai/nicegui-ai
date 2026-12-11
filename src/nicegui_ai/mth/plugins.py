@@ -9,8 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from nicegui import ui
 
-from .brand import PRODUCT_NAME
-
 if TYPE_CHECKING:
     from .app import MthApp
 
@@ -116,41 +114,7 @@ def _render_plugins(app: MthApp, container: ui.column) -> None:
         MthPluginCatalogPanel(app.ui_plugins.navigation())
 
 
-def _render_automations(app: MthApp, container: ui.column) -> None:
-    del app
-    with container:
-        with ui.column().classes(
-            "w-full max-w-[980px] mx-auto items-center gap-2 py-10 mth-recessed rounded-2xl"
-        ):
-            ui.icon("schedule", size="32px").classes("mth-ink-muted")
-            ui.label(
-                f"Automation management needs a connected {PRODUCT_NAME} host"
-            ).classes("text-sm font-medium mth-ink-primary")
-            ui.label(
-                "Run magi-web or connect this UI to a host to manage scheduled tasks."
-            ).classes("text-xs mth-ink-muted text-center")
-
-
-def _render_liveshare(app: MthApp, container: ui.column) -> None:
-    del app
-    with container:
-        with ui.column().classes(
-            "w-full max-w-[980px] mx-auto items-center gap-2 py-10 mth-recessed rounded-2xl"
-        ):
-            ui.icon("share", size="32px").classes("mth-ink-muted")
-            ui.label(f"Liveshare needs a connected {PRODUCT_NAME} host").classes(
-                "text-sm font-medium mth-ink-primary"
-            )
-            ui.label(
-                "Run magi-web or connect this UI to a host to create and manage shares."
-            ).classes("text-xs mth-ink-muted text-center")
-
-
-BUILTIN_UI_PLUGINS = (
-    MthUiPlugin("plugins", "Plugins", "extension", _render_plugins),
-    MthUiPlugin("automations", "Automation tasks", "schedule", _render_automations),
-    MthUiPlugin("liveshare", "Liveshare", "share", _render_liveshare, "more"),
-)
+BUILTIN_UI_PLUGINS = (MthUiPlugin("plugins", "Plugins", "extension", _render_plugins),)
 
 
 def builtins() -> tuple[MthUiPlugin, ...]:

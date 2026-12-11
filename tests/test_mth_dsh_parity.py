@@ -390,6 +390,13 @@ def test_standalone_navigation_settings_and_shortcuts() -> None:
     """Exercise internal standalone navigation and dialog entry points."""
     with ui.column():
         app = MthApp()
+        for pid, title, icon in (
+            ("automations", "Automation tasks", "schedule"),
+            ("liveshare", "Liveshare", "share"),
+        ):
+            app.ui_plugins.register(
+                MthUiPlugin(pid, title, icon, lambda _app, _container: None)
+            )
 
         app._handle_navigate("plugins")
         assert app.shell_view == "plugins"
@@ -426,13 +433,14 @@ def test_standalone_builtin_pages_do_not_offer_unbacked_actions(
         app = MthApp()
         monkeypatch.setattr(plugins.ui, "label", capture_label)
         monkeypatch.setattr(plugins.ui, "button", capture_button)
-        for plugin_id in ("plugins", "automations", "liveshare"):
-            plugin = app.ui_plugins.get(plugin_id)
-            assert plugin is not None
-            plugin.render(app, container)
+        plugin = app.ui_plugins.get("plugins")
+        assert plugin is not None
+        plugin.render(app, container)
 
-    assert "Automation management needs a connected Magimoire host" in labels
-    assert "Liveshare needs a connected Magimoire host" in labels
+        # Host-owned surfaces are no longer advertised as built-in dead stubs.
+        assert app.ui_plugins.get("automations") is None
+        assert app.ui_plugins.get("liveshare") is None
+
     assert "Available" in labels
     assert buttons == []
 
