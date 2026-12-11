@@ -121,8 +121,8 @@ def test_fork_turn_without_host_is_honest(monkeypatch: Any) -> None:
     assert sess in app.state.sessions
 
 
-def test_usage_events_assign_context_window() -> None:
-    """A host `usage` event sets the meter denominator during normal chat (#31)."""
+def test_context_window_has_one_source_the_stats_payload() -> None:
+    """Only session.stats assigns context_window; usage events never do (#31)."""
     with ui.column():
         app = MthApp()
         assert app.composer.context_meter.visible is False
@@ -136,18 +136,18 @@ def test_usage_events_assign_context_window() -> None:
             },
             {"seq": 9, "payload": {}},
         )
-        assert app.state.context_occupancy.context_window == 128000
+        # Usage carries token counts only; the window stays unset.
         assert app.state.context_occupancy.used_tokens == 64000
-        assert app.state.context_occupancy.percent() == 50.0
-        assert app.composer.context_meter.visible is True
+        assert app.state.context_occupancy.context_window == 0
+        assert app.composer.context_meter.visible is False
 
-        # A malformed window on a later usage event never clobbers a real one.
-        app.apply_ui_event(
-            "usage",
-            {"totalTokens": 1, "contextWindow": "n/a"},
-            {"seq": 10, "payload": {}},
+        # The stats payload is the single writer path and reveals the meter.
+        app.stats_view.set_stats(
+            {"summary": {"contextWindow": 128000, "contextTokens": 64000}}
         )
         assert app.state.context_occupancy.context_window == 128000
+        assert app.state.context_occupancy.percent() == 50.0
+        assert app.composer.context_meter.visible is True
 
 
 def test_stats_payload_assigns_context_window() -> None:

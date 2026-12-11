@@ -1033,14 +1033,10 @@ class MthApp(ui.element):
             self.state.metrics.uncached_input_tokens += in_tok
             self.state.metrics.output_tokens += out_tok
             self.composer.update_metrics(self.state.metrics)
+            # context_window has one source: the host session.stats payload,
+            # applied through _handle_context_window. Usage records carry
+            # token counts only, never the window.
             self.state.context_occupancy.used_tokens = total_tok
-            window_value = payload.get("contextWindow", payload.get("context_window"))
-            try:
-                window_tok = int(window_value) if window_value is not None else 0
-            except (TypeError, ValueError):
-                window_tok = 0
-            if window_tok > 0:
-                self.state.context_occupancy.context_window = window_tok
             self.composer.update_context_occupancy(self.state.context_occupancy)
         elif kind == "error":
             err_msg = str(

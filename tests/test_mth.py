@@ -379,7 +379,15 @@ def test_mth_context_meter_and_breakdown_dialog():
 def test_default_command_catalog_lists_only_implemented_commands():
     """The catalog feeding the composer popover advertises no unimplemented token (#34)."""
     tokens = {cmd.token for cmd in DEFAULT_COMMANDS}
-    assert tokens == {"/model", "/plan", "/goal", "/permission", "/export", "/help"}
+    assert tokens == {
+        "/model",
+        "/plan",
+        "/goal",
+        "/compact",
+        "/permission",
+        "/export",
+        "/help",
+    }
 
 
 def test_mth_model_select_dialog():

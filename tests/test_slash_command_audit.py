@@ -6,7 +6,11 @@ from typing import Any
 
 from nicegui import ui
 
-from nicegui_ai.mth.composer import DEFAULT_SLASH_COMMANDS, MthComposer
+from nicegui_ai.mth.composer import (
+    DEFAULT_SLASH_COMMANDS,
+    HOST_SLASH_COMMANDS,
+    MthComposer,
+)
 
 
 def test_default_slash_commands_are_all_wired(monkeypatch: Any) -> None:
@@ -26,12 +30,15 @@ def test_default_slash_commands_are_all_wired(monkeypatch: Any) -> None:
                 lambda n=name: opened.append(n),  # type: ignore[no-untyped-def]
             )
         for command in DEFAULT_SLASH_COMMANDS:
-            assert composer._run_local_slash_command(command) is True
-        assert composer._run_local_slash_command("/compact") is False
+            if command in HOST_SLASH_COMMANDS:
+                assert composer._run_local_slash_command(command) is False
+            else:
+                assert composer._run_local_slash_command(command) is True
         assert composer._run_local_slash_command("/clear") is False
         assert composer.input.value == ""
     assert len(opened) == 4
-    assert "/compact" not in composer.slash_commands
+    assert "/compact" in composer.slash_commands
+    assert "/compact" in HOST_SLASH_COMMANDS
     assert "/clear" not in composer.slash_commands
 
 
@@ -77,18 +84,34 @@ def test_unhandled_slash_commands_are_intercepted_not_sent(
     monkeypatch.setattr(ui, "notify", lambda msg, **kwargs: notices.append(str(msg)))
     with ui.column():
         composer = MthComposer(on_send=sent.append)
-        for text in ("/compact", "/clear", "/unknown", "/model gpt-4"):
+        for text in ("/clear", "/unknown", "/model gpt-4"):
             composer.input.value = text
             composer.submit()
             assert composer.input.value == text  # draft preserved for editing
+        # Host commands pass through to on_send for the harness registry.
+        composer.input.value = "/compact"
+        composer.submit()
         composer.input.value = "please run /compact later"
         composer.submit()
         composer.input.value = "/usr/bin/python script.py"
         composer.submit()
-    assert sent == ["please run /compact later", "/usr/bin/python script.py"]
+    assert sent == [
+        "/compact",
+        "please run /compact later",
+        "/usr/bin/python script.py",
+    ]
     assert notices == [
-        "Unhandled slash command: /compact",
         "Unhandled slash command: /clear",
         "Unhandled slash command: /unknown",
         "Unhandled slash command: /model",
     ]
+
+
+def test_host_slash_command_menu_selection_dispatches_immediately() -> None:
+    """Selecting /compact from the menu sends it to the host without a second Enter."""
+    sent: list[str] = []
+    with ui.column():
+        composer = MthComposer(on_send=sent.append)
+        composer._select_slash_command("/compact")
+        assert sent == ["/compact"]
+        assert composer.input.value == ""

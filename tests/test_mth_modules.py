@@ -39,6 +39,7 @@ def test_mth_command_catalog_init():
         "/model",
         "/plan",
         "/goal",
+        "/compact",
         "/permission",
         "/export",
         "/help",
