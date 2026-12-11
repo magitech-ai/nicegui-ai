@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from animas import Context
 from nicegui import ui
@@ -115,23 +113,29 @@ def test_diff_preview_renders_lines_wrap_and_markdown() -> None:
         preview._copy_diff()
 
 
-def test_file_tree_search_and_dotfiles(tmp_path: Path) -> None:
-    """Exercise MthFileTree dotfile toggle and search filtering."""
-    (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
-    (tmp_path / "app.py").write_text("print(1)", encoding="utf-8")
-    sub = tmp_path / "sub"
-    sub.mkdir()
-    (sub / "mod.py").write_text("x = 1", encoding="utf-8")
-
-    selected: list[str] = []
+def test_file_tree_search_and_dotfiles() -> None:
+    """Exercise host-backed MthFileTree dotfile toggle and search filtering."""
+    listed: list[str] = []
     with ui.column():
-        tree = MthFileTree(workspace_root=str(tmp_path), on_file_select=selected.append)
+        tree = MthFileTree(workspace_root="/ws", on_list_dir=listed.append)
+        tree.set_entries(
+            "/ws",
+            [
+                {"name": ".env", "type": "file"},
+                {"name": "app.py", "type": "file"},
+                {"name": "sub", "type": "directory"},
+            ],
+        )
+        tree.set_entries("/ws/sub", [{"name": "mod.py", "type": "file"}])
         tree._toggle_dotfiles()
         assert tree.show_dotfiles is True
         tree.search_input.set_value("mod")
         tree._handle_search(None)
-        tree._handle_click(str(sub / "mod.py"))
-        assert selected == [str(sub / "mod.py")]
+
+        selected: list[str] = []
+        tree.on_file_select = selected.append
+        tree._handle_click("/ws/sub/mod.py")
+        assert selected == ["/ws/sub/mod.py"]
 
 
 def test_jobs_panel_two_press_stop() -> None:

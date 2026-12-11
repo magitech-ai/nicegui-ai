@@ -496,37 +496,19 @@ class MthFileTree(ui.column):
                     return
                 self._render_directory(root_path, depth=0)
                 return
-            if not root_path.exists():
-                ui.label(f"Path does not exist: {self.workspace_root}").classes(
-                    "text-xs mth-ink-danger mth-font-mono"
-                )
-                return
-            self._render_directory(root_path, depth=0)
+            ui.label("Workspace files require a connected host").classes(
+                "text-xs mth-ink-muted"
+            )
 
     def _render_directory(self, dir_path: Path, depth: int) -> None:
         if depth > 4:
             return
         key = str(dir_path)
-        if self.host_backed:
-            rows = self.entries.get(key, [])
-            entries = sorted(
-                (
-                    (str(row.get("name", "")), str(row.get("type", "file")))
-                    for row in rows
-                ),
-                key=lambda row: (row[1] != "directory", row[0].lower()),
-            )
-        else:
-            try:
-                entries = [
-                    (entry.name, "directory" if entry.is_dir() else "file")
-                    for entry in sorted(
-                        dir_path.iterdir(),
-                        key=lambda p: (not p.is_dir(), p.name.lower()),
-                    )
-                ]
-            except PermissionError:
-                return
+        rows = self.entries.get(key, [])
+        entries = sorted(
+            ((str(row.get("name", "")), str(row.get("type", "file"))) for row in rows),
+            key=lambda row: (row[1] != "directory", row[0].lower()),
+        )
 
         for name, entry_type in entries:
             if name in {
@@ -1440,22 +1422,16 @@ class MthInspectorDrawer(ui.element):
         self.active_diff_eof = eof
 
     def show_file(self, file_path: str) -> None:
-        """Read a file and show it in the preview pane."""
-        p = Path(file_path)
-        if p.exists() and p.is_file():
-            try:
-                content = p.read_text(encoding="utf-8", errors="replace")
-                diff = MthDiffItem(
+        """Ask the host for a file read; never touch the NiceGUI server filesystem."""
+        if self.on_read_file is None:
+            self.show_diff(
+                MthDiffItem(
                     file_path=file_path,
-                    new_content=content,
-                    diff_text=content,
+                    diff_text="File preview requires a connected host",
                 )
-                self.show_diff(diff)
-            except Exception as e:
-                diff = MthDiffItem(
-                    file_path=file_path, diff_text=f"Error reading file: {e}"
-                )
-                self.show_diff(diff)
+            )
+            return
+        self.on_read_file(file_path)
 
     def update_jobs(self, jobs: list[MthJobItem]) -> None:
         """Update the Jobs tab with current background jobs."""

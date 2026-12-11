@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from nicegui import ui
 
-from nicegui_ai.mth.inspector_drawer import MthDiffPreview, MthFileTree
+import nicegui_ai.mth.inspector_drawer as inspector_drawer
+from nicegui_ai.mth.inspector_drawer import (
+    MthDiffPreview,
+    MthFileTree,
+    MthInspectorDrawer,
+)
 from nicegui_ai.mth.state import MthDiffItem
 
 
@@ -51,17 +57,46 @@ def test_host_listing_error_is_visible() -> None:
         assert any("permission denied" in str(text) for text in labels)
 
 
-def test_local_tree_still_works_without_callbacks(tmp_path: Any) -> None:
-    sample = tmp_path / "sample.txt"
-    sample.write_text("hello", encoding="utf-8")
+def test_without_host_callback_the_tree_and_preview_are_honest(
+    monkeypatch: Any, tmp_path: Any
+) -> None:
+    """No callback means no server-FS fallback: show an honest unavailable state (#33)."""
+
+    class NoIoPath(Path):
+        def _forbidden(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("inspector touched the NiceGUI server filesystem")
+
+        exists = is_dir = is_file = iterdir = read_text = _forbidden
+
+    monkeypatch.setattr(inspector_drawer, "Path", NoIoPath)
+
     with ui.column():
         tree = MthFileTree(workspace_root=str(tmp_path))
         assert tree.host_backed is False
-        tree.set_entries("/ignored", [])  # no repaint in local mode
+        labels = [
+            str(getattr(element, "text", ""))
+            for element in tree.descendants()
+            if element.__class__.__name__ == "Label"
+        ]
+        assert any("require a connected host" in text for text in labels)
+
         selected: list[str] = []
         tree.on_file_select = selected.append
-        tree._handle_click(str(sample))
-        assert selected == [str(sample)]
+        tree._handle_click(str(tmp_path / "sample.txt"))
+        assert selected == [str(tmp_path / "sample.txt")]
+
+        drawer = MthInspectorDrawer(workspace_root=str(tmp_path))
+        drawer.show_file(str(tmp_path / "sample.txt"))
+        assert drawer.active_diff is not None
+        assert "connected host" in drawer.active_diff.diff_text
+
+
+def test_show_file_routes_through_the_host_reader() -> None:
+    read: list[str] = []
+    with ui.column():
+        drawer = MthInspectorDrawer(on_read_file=read.append)
+        drawer.show_file("/ws/a.py")
+    assert read == ["/ws/a.py"]
 
 
 def test_bounded_source_preview_toggle() -> None:
