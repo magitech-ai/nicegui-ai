@@ -102,6 +102,23 @@ def test_fork_turn_invokes_host_on_fork_session() -> None:
     assert forked_ids == [sess.id]
 
 
+def test_stats_payload_assigns_context_window() -> None:
+    """Host stats contextWindow feeds the composer occupancy denominator (#31)."""
+    with ui.column():
+        app = MthApp()
+        app.stats_view.set_stats(
+            {"summary": {"contextWindow": 128000, "contextTokens": 32000}}
+        )
+        assert app.state.context_occupancy.context_window == 128000
+        assert app.composer.context_occupancy is app.state.context_occupancy
+        app.state.context_occupancy.used_tokens = 64000
+        assert app.state.context_occupancy.percent() == 50.0
+
+        # A malformed or absent window never clobbers a real host value.
+        app.stats_view.set_stats({"summary": {"contextWindow": "n/a"}})
+        assert app.state.context_occupancy.context_window == 128000
+
+
 def test_recommendations_and_preset_change_callbacks() -> None:
     """Clicking a recommendation and staging a preset invoke host callbacks."""
     actions: list[str] = []

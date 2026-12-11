@@ -644,7 +644,10 @@ class MthApp(ui.element):
                     )
                     self.trajectory_view = MthTrajectoryView()
                     self.trajectory_view.set_visibility(False)
-                    self.stats_view = MthStatsView(on_refresh=self.on_refresh_stats)
+                    self.stats_view = MthStatsView(
+                        on_refresh=self.on_refresh_stats,
+                        on_context_window=self._handle_context_window,
+                    )
                     self.stats_view.set_visibility(False)
 
                     self.composer_wrapper = ui.column().classes(
@@ -807,6 +810,11 @@ class MthApp(ui.element):
         if is_stats and self.on_refresh_stats is not None:
             self.on_refresh_stats()
         self._sync_header_chrome()
+
+    def _handle_context_window(self, window: int) -> None:
+        """Publish the host stats context window to the composer's occupancy meter."""
+        self.state.context_occupancy.context_window = window
+        self.composer.update_context_occupancy(self.state.context_occupancy)
 
     def apply_capabilities(self, capabilities: MthCapabilities) -> None:
         """Apply live host capability flags to the inspector, session drawer, and voice chrome."""
