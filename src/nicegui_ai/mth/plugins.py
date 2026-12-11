@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from .app import MthApp
 
 
-UI_PLUGIN_ENTRY_POINT = "nicegui_ai.mth.ui_plugins"
+UI_PLUGIN_ENTRY_POINT = "nicegui_ai.ui_plugins"
 UiRender = Callable[[Any, ui.column], None]
 
 

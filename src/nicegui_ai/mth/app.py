@@ -309,8 +309,8 @@ class MthApp(ui.element):
                 return builtins()
 
             base_bundle = MthUiBundle(
-                id="mth-base-ui",
-                title="MTH Base UI",
+                id="magimoire-base-ui",
+                title="Magimoire Base UI",
                 providers=(_builtin_provider,),
             )
             all_bundles = (

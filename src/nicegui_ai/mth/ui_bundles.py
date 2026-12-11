@@ -12,7 +12,7 @@ from animas import Context, Fiber, Service
 from .plugins import MthUiPlugin, MthUiPluginRegistry
 
 UiProvider = Callable[[Context, MthUiPluginRegistry], Iterable[MthUiPlugin]]
-UI_BUNDLE_ENTRY_POINT = "nicegui_ai.mth.ui_bundles"
+UI_BUNDLE_ENTRY_POINT = "nicegui_ai.ui_bundles"
 
 
 @dataclass(frozen=True)
@@ -144,9 +144,9 @@ def builtin_mth_ui_bundles() -> tuple[MthUiBundle, ...]:
 
     return (
         MthUiBundle(
-            id="mth-base-ui",
-            title="MTH Base UI",
-            description="Base chat, plugin, automation, and Liveshare navigation.",
+            id="magimoire-base-ui",
+            title="Magimoire Base UI",
+            description="Base chat and plugin navigation; host surfaces are mounted separately.",
             providers=(provider,),
         ),
     )
