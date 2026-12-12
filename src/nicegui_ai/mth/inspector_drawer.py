@@ -17,6 +17,7 @@ from .browser_navigation import BrowserNavigation
 from .browser_url import BrowserAddressError, parse_browser_address
 from .excel_preview import ExcelWorkbook, parse_xlsx, unsupported_notice
 from .forge_panel import MthForgePanel
+from .live_search import bind_live_search
 from .runtime_inspector import MthRuntimeInspectorPanel
 from .state import MthCapabilities, MthDiffItem, MthJobItem
 from .timeline_tree import MthTimelineTreePanel
@@ -449,8 +450,8 @@ class MthFileTree(ui.column):
                     ui.input(placeholder="Filter files...", value=self.search_query)
                     .props("dense borderless")
                     .classes("flex-grow text-xs mth-font-mono")
-                    .on("input", self._handle_search)
                 )
+                bind_live_search(self.search_input, self._handle_search)
 
             self.tree_container = ui.column().classes("w-full gap-0.5")
             self._render_tree()
