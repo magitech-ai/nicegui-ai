@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nicegui import ui
@@ -433,6 +434,14 @@ class MthComposer(ui.column):
         self.context_occupancy = context_occupancy or MthContextOccupancy()
         self.available_files: list[str] = []
         self.available_sessions: list[str] = []
+        self._file_lister: Callable[[str], Awaitable[list[dict[str, Any]]]] | None = (
+            None
+        )
+        self._ref_cache: dict[str, list[dict[str, Any]]] = {}
+        self._ref_fetching: set[str] = set()
+        self._ref_generation = 0
+        self._ref_drilled = False
+        self._ref_query = ""
 
         self.classes(
             "w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
@@ -932,31 +941,24 @@ class MthComposer(ui.column):
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
-        needle = query.strip().lower()
-        files = [p for p in self.available_files if not needle or needle in p.lower()][
-            :8
-        ]
-        sessions = [
-            s for s in self.available_sessions if not needle or needle in s.lower()
-        ][:4]
+        self._ref_query = query
+        quoted, dir_rel, needle = self._parse_ref_query(query)
+        entries, loading = self._ref_file_entries(dir_rel, needle, query)
+        sessions = self._ref_session_matches(query, quoted)
         with self.ref_popover:
             ui.label("Workspace files").classes(
                 "text-[11px] font-semibold mth-ink-muted px-2 py-1"
             )
-            if not files and not sessions:
+            if self._ref_drilled and dir_rel:
+                self._render_ref_crumbs(dir_rel)
+            if loading:
+                ui.label("Loading…").classes("px-2.5 py-1.5 text-xs mth-ink-muted")
+            elif not entries and not sessions:
                 ui.label("No matching files or sessions").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
                 )
-            for path in files:
-                with (
-                    ui.row()
-                    .classes(
-                        "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                    )
-                    .on("click", lambda _, p=path: self._insert_reference(p))
-                ):
-                    ui.icon("description", size="14px").classes("mth-ink-muted")
-                    ui.label(f"@{path}").classes("mth-font-mono mth-ink-primary")
+            for entry in entries:
+                self._render_ref_entry(entry, dir_rel)
             if sessions:
                 ui.label("Sessions").classes(
                     "text-[11px] font-semibold mth-ink-muted px-2 py-1 mt-1"
@@ -973,6 +975,221 @@ class MthComposer(ui.column):
                             "mth-ink-muted"
                         )
                         ui.label(f"@{sess}").classes("mth-ink-secondary truncate")
+
+    def _ref_file_entries(
+        self, dir_rel: str, needle: str, query: str
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """(entries, loading) for the directory the query points at."""
+        if self._file_lister is None:
+            body = query[1:] if query.startswith('"') else query
+            static = [
+                {"name": p, "type": "file", "path": p}
+                for p in self.available_files
+                if not body or body.lower() in p.lower()
+            ]
+            return static[:8], False
+        cached = self._ref_cache.get(dir_rel)
+        if cached is None:
+            self._ensure_ref_listing(dir_rel)
+            return [], True
+        matched = [
+            entry
+            for entry in cached
+            if not needle or needle.lower() in str(entry.get("name", "")).lower()
+        ]
+        return matched[:8], False
+
+    def _ref_session_matches(self, query: str, quoted: bool) -> list[str]:
+        """Sessions stay available at the root only (dsh: quoted/drilled hide them)."""
+        if quoted or self._ref_drilled:
+            return []
+        body = query.lower()
+        return [s for s in self.available_sessions if not body or body in s.lower()][:4]
+
+    def _render_ref_entry(self, entry: dict[str, Any], dir_rel: str) -> None:
+        raw_name = str(entry.get("name", ""))
+        if not raw_name:
+            return
+        is_dir = str(entry.get("type", "file")) == "directory"
+        base_name = raw_name.rsplit("/", 1)[-1]
+        label = base_name + ("/" if is_dir else "")
+        path = str(entry.get("path", "") or raw_name)
+        with ui.row().classes(
+            "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover text-xs"
+        ):
+            ui.icon("folder" if is_dir else "description", size="14px").classes(
+                "mth-ink-muted"
+            )
+            (
+                ui.label(label)
+                .classes("mth-font-mono mth-ink-primary cursor-pointer flex-grow")
+                .on(
+                    "click",
+                    lambda _, e=entry, d=dir_rel: self._settle_ref_entry(e, d),
+                )
+            )
+            if not self._ref_drilled:
+                parent = (
+                    dir_rel
+                    if self._file_lister is not None
+                    else (path.rsplit("/", 1)[0] if "/" in path.rstrip("/") else "")
+                )
+                if parent:
+                    ui.label(parent).classes("mth-ink-secondary text-[11px] truncate")
+            if is_dir and self._file_lister is not None:
+                ui.button(
+                    icon="chevron_right",
+                    on_click=lambda _, n=base_name, d=dir_rel: self._drill_ref_to(
+                        f"{d}/{n}" if d else n
+                    ),
+                ).props("dense flat round size=xs").classes(
+                    "mth-ink-muted shrink-0"
+                ).mark("ref-drill")
+
+    def _render_ref_crumbs(self, dir_rel: str) -> None:
+        segments = [s for s in dir_rel.split("/") if s]
+        with ui.row().classes("w-full items-center gap-1 px-2.5 py-1 text-[11px]"):
+            ui.button("Workspace", on_click=lambda: self._drill_ref_to("")).props(
+                "dense flat no-caps size=sm"
+            ).classes("mth-ink-secondary").mark("ref-crumb-root")
+            for index, segment in enumerate(segments):
+                ui.label("/").classes("mth-ink-muted")
+                if index == len(segments) - 1:
+                    ui.label(segment).classes("font-semibold mth-ink-primary")
+                else:
+                    target = "/".join(segments[: index + 1])
+                    ui.button(
+                        segment,
+                        on_click=lambda _, d=target: self._drill_ref_to(d),
+                    ).props("dense flat no-caps size=sm").classes("mth-ink-secondary")
+
+    @staticmethod
+    def _parse_ref_query(query: str) -> tuple[bool, str, str]:
+        """Split an @ token body into (quoted, directory, filter-text)."""
+        quoted = query.startswith('"')
+        body = query[1:] if quoted else query
+        if quoted and '"' in body:
+            body = body.split('"', 1)[0]
+        if "/" in body:
+            dir_rel, needle = body.rsplit("/", 1)
+            return quoted, dir_rel, needle
+        return quoted, "", body
+
+    def _active_ref_span(self, val: str) -> tuple[int, bool] | None:
+        """(start, quoted) of the active @ token at the end of val, or None."""
+        at_idx = val.rfind("@")
+        if at_idx == -1 or not (at_idx == 0 or val[at_idx - 1].isspace()):
+            return None
+        tail = val[at_idx + 1 :]
+        if not tail.startswith('"'):
+            return None if " " in tail else (at_idx, False)
+        closing = tail.find('"', 1)
+        if closing != -1 and tail[closing + 1 :].strip():
+            return None
+        return at_idx, True
+
+    def _replace_ref_token(self, replacement: str) -> bool:
+        """Swap the active @ token for replacement text; False when none."""
+        val = self.input.value or ""
+        span = self._active_ref_span(val)
+        if span is None:
+            return False
+        prefix = val[: span[0]].rstrip()
+        self.input.set_value(f"{prefix} {replacement}".lstrip())
+        return True
+
+    def _drill_ref_to(self, dir_rel: str) -> None:
+        """Descend into dir_rel ("" = workspace root), keeping the menu open."""
+        span = self._active_ref_span(self.input.value or "")
+        quoted = span[1] if span is not None else False
+        mention = f"@{'"' if quoted else ''}{dir_rel}/" if dir_rel else "@"
+        if quoted and not dir_rel:
+            mention = '@"'
+        if not self._replace_ref_token(mention):
+            return
+        self._ref_drilled = bool(dir_rel)
+        if dir_rel:
+            render_query = f'"{dir_rel}/' if quoted else f"{dir_rel}/"
+        else:
+            render_query = '"' if quoted else ""
+        self._render_ref_popover(render_query)
+        self.ref_popover.classes(remove="hidden")
+
+    def _settle_ref_entry(self, entry: dict[str, Any], dir_rel: str) -> None:
+        """Insert the settled @mention for one listing entry (dsh pick)."""
+        name = str(entry.get("name", ""))
+        if not name:
+            return
+        path = str(entry.get("path", "") or name)
+        if str(entry.get("type", "file")) == "directory":
+            path = f"{path.rstrip('/')}/"
+        span = self._active_ref_span(self.input.value or "")
+        was_quoted = span[1] if span is not None else False
+        mention = f'@"{path}"' if was_quoted or " " in path else f"@{path}"
+        if self._replace_ref_token(f"{mention} "):
+            self._reset_ref_state()
+            self.ref_popover.classes(add="hidden")
+
+    def _reset_ref_state(self) -> None:
+        self._ref_cache.clear()
+        self._ref_fetching.clear()
+        self._ref_drilled = False
+        self._ref_generation += 1
+
+    def _ensure_ref_listing(self, dir_rel: str) -> None:
+        """Fetch one directory listing in the background (generation-gated)."""
+        if dir_rel in self._ref_cache or dir_rel in self._ref_fetching:
+            return
+        lister = self._file_lister
+        if lister is None:
+            return
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._ref_fetching.add(dir_rel)
+        generation = self._ref_generation
+
+        async def _fetch() -> None:
+            try:
+                entries = await lister(dir_rel)
+            except Exception:
+                entries = []
+            self._ref_fetching.discard(dir_rel)
+            self._ref_cache[dir_rel] = self._normalize_ref_entries(entries, dir_rel)
+            if generation == self._ref_generation:
+                self._render_ref_popover(self._ref_query)
+
+        asyncio.ensure_future(_fetch())
+
+    @staticmethod
+    def _normalize_ref_entries(
+        entries: list[dict[str, Any]], dir_rel: str
+    ) -> list[dict[str, Any]]:
+        normalized: list[dict[str, Any]] = []
+        for entry in entries:
+            name = str(entry.get("name", ""))
+            target = entry.get("target")
+            display = (
+                str(target.get("displayPath", "")) if isinstance(target, dict) else ""
+            )
+            path = display or (f"{dir_rel}/{name}" if dir_rel else name)
+            normalized.append(
+                {
+                    "name": name,
+                    "type": str(entry.get("type", "file")),
+                    "path": path,
+                }
+            )
+        return normalized
+
+    def set_file_lister(
+        self, lister: Callable[[str], Awaitable[list[dict[str, Any]]]] | None
+    ) -> None:
+        """Enable lazy per-directory @ listings from the host (overrides static)."""
+        self._file_lister = lister
+        self._reset_ref_state()
+        self._render_ref_popover(self._ref_query)
 
     def _insert_skill(self, name: str) -> None:
         """Insert a ``/skill `` invocation, replacing the typed slash query."""
@@ -1453,6 +1670,7 @@ class MthComposer(ui.column):
             self.slash_popover.classes(remove="hidden")
             self.slash_container.classes(add="hidden")
             self.ref_popover.classes(add="hidden")
+            self._reset_ref_state()
             if val.startswith("/plan"):
                 self.hint_label.text = "[outline steps before tool execution]"
                 self.hint_label.classes(remove="hidden")
@@ -1462,18 +1680,15 @@ class MthComposer(ui.column):
             else:
                 self.hint_label.classes(add="hidden")
         else:
-            at_idx = val.rfind("@")
-            if (
-                at_idx != -1
-                and (at_idx == 0 or val[at_idx - 1].isspace())
-                and " " not in val[at_idx:]
-            ):
-                self._render_ref_popover(val[at_idx + 1 :])
+            span = self._active_ref_span(val)
+            if span is not None:
+                self._render_ref_popover(val[span[0] + 1 :])
                 self.ref_popover.classes(remove="hidden")
                 self.slash_popover.classes(add="hidden")
                 self.slash_container.classes(add="hidden")
                 self.hint_label.classes(add="hidden")
             else:
+                self._reset_ref_state()
                 self.slash_popover.classes(add="hidden")
                 self.ref_popover.classes(add="hidden")
                 self.slash_container.classes(add="hidden")
