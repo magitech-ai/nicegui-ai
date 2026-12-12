@@ -341,6 +341,9 @@ class MthModelOption:
     Mirrors the host's model catalog shape: routing keys on the provider
     route, ``id`` is the wire model slug, ``name`` is the selector label and
     ``badge`` is optional display-only emphasis (dsh ``LlmModelBadge``).
+    ``reasoning_efforts`` holds the wire effort ids the model declares
+    (empty = declares none, e.g. router models — send no effort) and
+    ``free`` marks no-cost tier models for the Free badge.
     """
 
     provider: str
@@ -350,10 +353,20 @@ class MthModelOption:
     badge: str = ""
     provider_name: str = ""
     reasoning_efforts: tuple[str, ...] = ()
+    free: bool = False
 
     def label(self) -> str:
         """Selector label: display name when known, wire id otherwise."""
         return self.name or self.id
+
+    def effective_effort(self, effort: str) -> str:
+        """Effort to send for this model: the declared effort, else ``""``.
+
+        ``""`` means no explicit effort (the host applies its own default);
+        every effort this model does not declare — including any effort for
+        a model that declares none — collapses to it.
+        """
+        return effort if effort in self.reasoning_efforts else ""
 
 
 @dataclass
@@ -421,6 +434,9 @@ class MthAppState:
         self.current_model = current_model
         self.available_models: list[MthModelOption] = list(available_models or [])
         self.reasoning_effort: str = "medium"
+        selected = self._catalog_option(self.current_model)
+        if selected is not None:
+            self.reasoning_effort = selected.effective_effort(self.reasoning_effort)
         self.permission_preset: str = permission_preset
         self.agent_preset: str = ""
         self.plan_mode: bool = False
@@ -438,13 +454,30 @@ class MthAppState:
         self.automation_tasks: list[dict[str, Any]] = []
         self.live_shares: list[dict[str, Any]] = []
 
+    def _catalog_option(self, model_id: str) -> MthModelOption | None:
+        """Catalog entry for ``model_id``, or None when the host has not named it."""
+        for opt in self.available_models:
+            if opt.id == model_id:
+                return opt
+        return None
+
     def set_model(self, model: str) -> None:
-        """Set the active model."""
+        """Set the active model, dropping any effort it does not declare."""
         self.current_model = model
+        selected = self._catalog_option(model)
+        if selected is not None:
+            self.reasoning_effort = selected.effective_effort(self.reasoning_effort)
 
     def set_reasoning_effort(self, effort: str) -> None:
-        """Set reasoning deliberation effort level."""
-        self.reasoning_effort = effort
+        """Set reasoning effort, clamped to what the active model declares.
+
+        A model absent from the catalog imposes no clamp (legacy hosts that
+        track the model by string alone).
+        """
+        selected = self._catalog_option(self.current_model)
+        self.reasoning_effort = (
+            selected.effective_effort(effort) if selected is not None else effort
+        )
 
     def set_permission_preset(self, preset: str) -> None:
         """Set execution authorization preset."""

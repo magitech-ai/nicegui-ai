@@ -394,8 +394,18 @@ def test_mth_model_select_dialog():
     """Verify MthModelSelectDialog search, reasoning effort toggle, and confirmation."""
     selected: list[tuple[str, str]] = []
     models = [
-        MthModelOption(provider="mock", id="default-chat", name="Default Chat"),
-        MthModelOption(provider="mock", id="reasoner-pro", name="Reasoner Pro"),
+        MthModelOption(
+            provider="mock",
+            id="default-chat",
+            name="Default Chat",
+            reasoning_efforts=("low", "medium", "high"),
+        ),
+        MthModelOption(
+            provider="mock",
+            id="reasoner-pro",
+            name="Reasoner Pro",
+            reasoning_efforts=("low", "medium", "high"),
+        ),
         MthModelOption(provider="openrouter", id="nvidia/nemotron-3.5-super-vl:free"),
     ]
     dialog = MthModelSelectDialog(
