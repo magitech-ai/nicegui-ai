@@ -66,6 +66,42 @@ def _badge_texts(opt: MthModelOption) -> list[str]:
     return texts
 
 
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    """True when every needle character appears in order in haystack."""
+    it = iter(haystack)
+    return all(ch in it for ch in needle)
+
+
+def _rank_fuzzy[T](
+    items: list[T],
+    needle: str,
+    *,
+    key: Callable[[T], list[str]],
+) -> list[T]:
+    """Filter+rank items dsh-style: prefix, substring, subsequence tiers.
+
+    Keys are pre-lowered candidate strings (name first, then title);
+    an item's tier is the best across its keys. Empty needle keeps order.
+    """
+    if not needle:
+        return list(items)
+    ranked: list[tuple[int, int, T]] = []
+    for index, item in enumerate(items):
+        tier: int | None = None
+        for candidate in key(item):
+            if candidate.startswith(needle):
+                tier = 0
+                break
+            if needle in candidate:
+                tier = min(tier, 1) if tier is not None else 1
+            elif _is_subsequence(needle, candidate):
+                tier = min(tier, 2) if tier is not None else 2
+        if tier is not None:
+            ranked.append((tier, index, item))
+    ranked.sort(key=lambda entry: (entry[0], entry[1]))
+    return [item for _, _, item in ranked]
+
+
 class MthModelSelectDialog(ui.dialog):
     """Searchable dialog for selecting LLM model and reasoning effort."""
 
@@ -373,6 +409,7 @@ class MthComposer(ui.column):
         self.pending_submission: tuple[str, list[MthAttachment]] | None = None
 
         self.slash_commands = slash_commands or list(DEFAULT_SLASH_COMMANDS)
+        self.skill_catalog: list[dict[str, Any]] = []
         self.help_dialog: Any = None
         self.is_running = False
         self.current_model = current_model
@@ -810,35 +847,75 @@ class MthComposer(ui.column):
 
     def _render_slash_popover(self, query: str = "") -> None:
         self.slash_popover.clear()
-        needle = query.strip().lower()
-        matching = [
-            token
-            for token in self.slash_commands
-            if not needle or token.lower().startswith(needle)
-        ]
+        # The input handler passes the typed token verbatim ("/adr"); match
+        # slash-insensitively. Ranking mirrors dsh TextSearchIndex: name
+        # prefix, then name substring, then ordered-subsequence fuzzy;
+        # equal tiers keep catalog order.
+        needle = query.strip().lstrip("/").lower()
+        cmd_map = {c.token: c for c in DEFAULT_COMMANDS}
+        # dsh fuzzy-matches command names/titles, not descriptions: "/adr"
+        # surfaces no commands there, so key commands by name alone.
+        matching_commands = _rank_fuzzy(
+            self.slash_commands,
+            needle,
+            key=lambda token: [token.lower().lstrip("/")],
+        )
+        matching_skills = _rank_fuzzy(
+            self.skill_catalog,
+            needle,
+            key=lambda skill: [str(skill.get("name", "")).lower()],
+        )
         with self.slash_popover:
-            ui.label("Commands & Skills").classes(
-                "text-[11px] font-semibold mth-ink-muted px-2 py-1"
-            )
-            cmd_map = {c.token: c for c in DEFAULT_COMMANDS}
-            if not matching:
+            if matching_commands:
+                ui.label("Commands").classes(
+                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
+                )
+                for token in matching_commands:
+                    desc = (
+                        cmd_map[token].description
+                        if token in cmd_map
+                        else "Run command"
+                    )
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                        )
+                        .on(
+                            "click",
+                            lambda _, t=token: self._select_slash_command(t),
+                        )
+                    ):
+                        ui.label(token).classes(
+                            "mth-font-mono font-semibold mth-ink-accent"
+                        )
+                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
+            if matching_skills:
+                ui.label("Skills").classes(
+                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
+                )
+                for skill in matching_skills:
+                    name = str(skill.get("name", ""))
+                    if not name:
+                        continue
+                    desc = str(skill.get("description", "") or "")
+                    if not skill.get("modelInvocable", True):
+                        desc = f"user-only · {desc}" if desc else "user-only"
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                        )
+                        .on("click", lambda _, n=name: self._insert_skill(n))
+                    ):
+                        ui.label(name).classes(
+                            "mth-font-mono font-semibold mth-ink-accent"
+                        )
+                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
+            if not matching_commands and not matching_skills:
                 ui.label("No matching commands").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
                 )
-                return
-            for token in matching:
-                desc = cmd_map[token].description if token in cmd_map else "Run command"
-                with (
-                    ui.row()
-                    .classes(
-                        "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                    )
-                    .on("click", lambda _, t=token: self._select_slash_command(t))
-                ):
-                    ui.label(token).classes(
-                        "mth-font-mono font-semibold mth-ink-accent"
-                    )
-                    ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
@@ -884,6 +961,18 @@ class MthComposer(ui.column):
                         )
                         ui.label(f"@{sess}").classes("mth-ink-secondary truncate")
 
+    def _insert_skill(self, name: str) -> None:
+        """Insert a ``/skill `` invocation, replacing the typed slash query."""
+        cleaned = name.strip().lstrip("/")
+        if not cleaned:
+            return
+        existing = self.input.value or ""
+        slash_idx = existing.rfind("/")
+        if slash_idx != -1 and " " not in existing[slash_idx:]:
+            existing = existing[:slash_idx]
+        self.input.set_value(f"{existing.rstrip()} /{cleaned} ".lstrip())
+        self.slash_popover.classes(add="hidden")
+
     def _insert_reference(self, token: str) -> None:
         cleaned = token.strip()
         if not cleaned:
@@ -906,6 +995,10 @@ class MthComposer(ui.column):
         if sessions is not None:
             self.available_sessions = list(sessions)
         self._render_ref_popover()
+
+    def set_skill_catalog(self, skills: list[dict[str, Any]]) -> None:
+        """Update the `/` popover Skills section (host skills/list rows)."""
+        self.skill_catalog = list(skills or [])
 
     def set_placeholder(self, text: str) -> None:
         """Update textarea placeholder text dynamically."""
