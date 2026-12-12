@@ -156,8 +156,11 @@ class MthModelSelectDialog(ui.dialog):
             self.effort_btn_group = ui.row().classes(
                 "items-center gap-1 mth-recessed p-0.5 rounded-xl"
             )
+            choices = [("", "Default")] + [
+                (eff, eff.capitalize()) for eff in _offered_efforts(opt)
+            ]
             with self.effort_btn_group:
-                for eff in _offered_efforts(opt):
+                for eff, label in choices:
                     is_active = eff == self.reasoning_effort
                     active_cls = (
                         "mth-btn-accent"
@@ -165,14 +168,14 @@ class MthModelSelectDialog(ui.dialog):
                         else "mth-ink-secondary hover:mth-ink-primary"
                     )
                     ui.button(
-                        eff.capitalize(),
+                        label,
                         on_click=lambda _, e=eff: self._set_effort(e),
                     ).props("dense flat no-caps size=xs").classes(
                         f"px-2.5 py-0.5 rounded-lg text-[11px] font-medium {active_cls}"
                     )
 
     def _set_effort(self, effort: str) -> None:
-        if effort not in _offered_efforts(self._selected_option()):
+        if effort and effort not in _offered_efforts(self._selected_option()):
             return
         self.reasoning_effort = effort
         self.clear()
@@ -742,9 +745,9 @@ class MthComposer(ui.column):
                         ):
                             ui.label("Effort").classes("mth-ink-secondary")
                             with ui.row().classes("items-center gap-1"):
-                                ui.label(self.reasoning_effort.capitalize()).classes(
-                                    "mth-ink-primary font-medium"
-                                )
+                                ui.label(
+                                    (self.reasoning_effort or "Default").capitalize()
+                                ).classes("mth-ink-primary font-medium")
                                 ui.icon("chevron_right", size="15px").classes(
                                     "mth-ink-muted"
                                 )
@@ -753,6 +756,19 @@ class MthComposer(ui.column):
                             .props("anchor='top end' self='top start'")
                             .classes("mth-menu-surface p-1.5 min-w-[160px]")
                         ):
+                            with ui.menu_item(
+                                on_click=lambda _: self._handle_model_selected(
+                                    self.current_model, ""
+                                )
+                            ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"):
+                                with ui.row().classes(
+                                    "w-full items-center justify-between gap-2"
+                                ):
+                                    ui.label("Default").classes("mth-ink-primary")
+                                    if not self.reasoning_effort:
+                                        ui.icon("check", size="14px").classes(
+                                            "mth-ink-accent"
+                                        )
                             for eff in offered_efforts:
                                 with ui.menu_item(
                                     on_click=lambda _, e=eff: (
