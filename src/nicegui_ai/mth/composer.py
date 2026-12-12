@@ -261,21 +261,26 @@ class MthModelSelectDialog(ui.dialog):
 
 
 DEFAULT_PERMISSION_OPTIONS: list[dict[str, Any]] = [
-    {"value": "auto", "name": "Auto"},
+    {"value": "auto", "name": "Auto review"},
     {"value": "workspace-write", "name": "Workspace Write"},
-    {"value": "read-only", "name": "Read-Only"},
-    {"value": "danger-full-access", "name": "Full Access"},
+    {"value": "read-only", "name": "Read Only"},
+    {"value": "danger-full-access", "name": "Full access"},
 ]
 
 #: Presets whose enablement confirms first, keyed by host catalog vocabulary.
-ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
+#: (title, description, acknowledge label, enable label) — dsh accessEn copy.
+ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str, str, str]] = {
     "danger-full-access": (
-        "Enable Full Access?",
-        "Full file access without approval prompts; shell commands and file mutations run unconfined.",
+        "Enable Full access?",
+        "Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.",
+        "I understand the risks and want to continue",
+        "Enable Full access",
     ),
     "auto": (
-        "Enable Auto Approval?",
-        "Auto approves standard workspace actions automatically without per-tool confirmation.",
+        "Enable Auto review (experimental)?",
+        "Auto review runs without a sandbox. Before every native tool call and PTC inner call, the same model as the current agent reviews whether to allow it; you approve or reject each call it denies. This feature is experimental, can falsely allow or deny actions, and uses additional tokens.",
+        "I understand these risks and want to continue",
+        "Enable Auto review",
     ),
 }
 
@@ -625,6 +630,9 @@ class MthComposer(ui.column):
         self._render_permission_menu()
 
     def _permission_label(self, value: str) -> str:
+        # dsh overrides the auto label from locale copy regardless of host name.
+        if value == "auto":
+            return "Auto review"
         for option in self._permission_options:
             if str(option.get("value", "")) == value:
                 name = option.get("name") or option.get("label") or option.get("title")
@@ -653,11 +661,16 @@ class MthComposer(ui.column):
                 on_click=lambda _, v=value: self._request_permission_change(v)
             ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
                 with ui.row().classes("w-full items-center justify-between gap-2"):
-                    ui.label(label).classes(
-                        "mth-ink-primary font-medium"
-                        if self.permission_preset == value
-                        else "mth-ink-secondary"
-                    )
+                    with ui.row().classes("items-center gap-1.5"):
+                        ui.label(label).classes(
+                            "mth-ink-primary font-medium"
+                            if self.permission_preset == value
+                            else "mth-ink-secondary"
+                        )
+                        if value == "auto":
+                            ui.label("EXP").classes(
+                                "text-[9px] font-bold mth-ink-warn border mth-border-seam rounded px-1 py-px"
+                            )
                     if self.permission_preset == value:
                         ui.icon("check", size="14px").classes("mth-ink-accent")
 
@@ -1114,15 +1127,18 @@ class MthComposer(ui.column):
             self.on_model_change(model, effective)
 
     def _request_permission_change(self, preset: str) -> None:
-        """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity)."""
+        """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity).
+
+        Mirrors dsh RiskConfirmation: the enable action stays unavailable
+        until the explicit acknowledgement checkbox is checked; cancel
+        (button, backdrop, or Escape) applies nothing.
+        """
         if preset not in ("danger-full-access", "auto") or (
             preset == self.permission_preset
         ):
             self._set_permission(preset)
             return
-        elevated = ELEVATED_PERMISSION_TITLES.get(preset, (preset.title(), ""))
-        title = elevated[0]
-        desc = elevated[1]
+        title, desc, acknowledge, enable = ELEVATED_PERMISSION_TITLES[preset]
         with (
             ui.dialog() as dialog,
             ui.card().classes(
@@ -1130,30 +1146,42 @@ class MthComposer(ui.column):
             ),
         ):
             with ui.row().classes("items-center gap-2"):
-                ui.icon("shield", size="18px").classes("mth-ink-warn")
+                ui.icon("warning", size="18px").classes("mth-ink-warn")
                 ui.label(title).classes("text-sm font-semibold mth-ink-primary")
             ui.label(desc).classes("text-xs mth-ink-secondary leading-relaxed")
+
+            def _confirm() -> None:
+                self._set_permission(preset)
+                dialog.close()
+
+            def _acknowledged(e: Any) -> None:
+                if e.value:
+                    confirm_btn.enable()
+                else:
+                    confirm_btn.disable()
+
+            ui.checkbox(acknowledge, on_change=_acknowledged).classes(
+                "text-xs mth-ink-secondary"
+            )
             with ui.row().classes("w-full justify-end gap-2 pt-1"):
                 ui.button("Cancel", on_click=dialog.close).props(
                     "dense flat no-caps size=sm"
                 ).classes("mth-ink-secondary")
-
-                def _confirm() -> None:
-                    self._set_permission(preset)
-                    dialog.close()
-
-                ui.button("Confirm", on_click=_confirm).props(
-                    "dense unelevated no-caps size=sm"
-                ).classes("mth-btn-accent px-4")
+                confirm_btn = (
+                    ui.button(enable, on_click=_confirm)
+                    .props("dense unelevated no-caps size=sm")
+                    .classes("mth-btn-accent px-4")
+                )
+            confirm_btn.disable()
         dialog.open()
 
     def _set_permission(self, preset: str) -> None:
         self.permission_preset = preset
         preset_labels = {
-            "auto": "Auto",
+            "auto": "Auto review",
             "workspace-write": "Workspace Write",
-            "read-only": "Read-Only",
-            "danger-full-access": "Full Access",
+            "read-only": "Read Only",
+            "danger-full-access": "Full access",
         }
         self.perm_btn.text = preset_labels.get(preset, preset)
         if self.on_permission_change:

@@ -199,7 +199,7 @@ def test_permission_label_humanizes_host_values() -> None:
             [{"value": "workspace-write"}], current="workspace-write"
         )
     assert composer._permission_label("workspace-write") == "Workspace Write"
-    assert composer._permission_label("read-only") == "Read-Only"
+    assert composer._permission_label("read-only") == "Read Only"
 
     # magimoire catalogs send name equal to the wire value; that is not a
     # display name, so the known DSH labels win.
