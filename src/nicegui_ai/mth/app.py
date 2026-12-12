@@ -1035,9 +1035,7 @@ class MthApp(ui.element):
             turn.tokens_used = total_tok
             turn.uncached_input_tokens = in_tok
             turn.output_tokens = out_tok
-            self.state.metrics.uncached_input_tokens += in_tok
-            self.state.metrics.output_tokens += out_tok
-            self.composer.update_metrics(self.state.metrics)
+            self._sync_metrics_from_turns()
             # context_window has one source: the host session.stats payload,
             # applied through _handle_context_window. Usage records carry
             # token counts only, never the window.
@@ -1091,8 +1089,7 @@ class MthApp(ui.element):
             self.composer.set_running(False)
             self.timeline.stop_running_tail()
             self.timeline.set_reasoning_running(turn.turn_id, False)
-            self.state.metrics.turns += 1
-            self.composer.update_metrics(self.state.metrics)
+            self._sync_metrics_from_turns()
             nxt = self.composer.pop_next_queued()
             if nxt is not None:
                 self._handle_send(nxt.text)
@@ -1597,6 +1594,7 @@ class MthApp(ui.element):
             self.title_label.set_text(sess.title)
             self.timeline.render_session(sess)
             self.trajectory_view.set_entries(sess.trajectory)
+        self._sync_metrics_from_turns()
         self._sync_header_chrome()
         self._sync_status_badge()
         if self.on_select_session:
@@ -1612,6 +1610,7 @@ class MthApp(ui.element):
         self.title_label.set_text(new_sess.title)
         self.timeline.render_session(new_sess)
         self.trajectory_view.set_entries(new_sess.trajectory)
+        self._sync_metrics_from_turns()
         self._sync_header_chrome()
         self._sync_status_badge()
         if self.on_new_session:
@@ -1686,6 +1685,24 @@ class MthApp(ui.element):
 
     def _handle_file_select(self, file_path: str) -> None:
         self.inspector_drawer.show_file(file_path)
+
+    def _sync_metrics_from_turns(self) -> None:
+        """Recompute global metrics from the active session's turns.
+
+        Turn usage fields are assigned (not accumulated) per turn, so deriving
+        the totals makes replay idempotent and per-session: switching
+        sessions shows that session's own sums instead of a process-wide
+        accumulator that inflates on every replay.
+        """
+        session = self.state.get_active_session()
+        turns = session.turns if session is not None else []
+        metrics = self.state.metrics
+        metrics.turns = len(turns)
+        metrics.uncached_input_tokens = sum(t.uncached_input_tokens for t in turns)
+        metrics.cache_read_tokens = sum(t.cache_read_tokens for t in turns)
+        metrics.cache_write_tokens = sum(t.cache_write_tokens for t in turns)
+        metrics.output_tokens = sum(t.output_tokens for t in turns)
+        self.composer.update_metrics(metrics)
 
     def _handle_send(self, text: str) -> None:
         if self.on_send_prompt:
