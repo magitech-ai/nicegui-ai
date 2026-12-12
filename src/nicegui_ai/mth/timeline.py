@@ -14,6 +14,7 @@ from nicegui import core, ui
 from ..markdown import autolink_bare_urls
 from .action_card import MthActionCard, strip_action_card_blocks
 from .brand import spark_mark_html
+from .live_search import bind_live_search
 from .state import (
     MthDeliverableItem,
     MthSession,
@@ -246,7 +247,7 @@ class MthUserBubble(ui.column):
             ):
                 clock_text = format_clock_time(self.turn.created_at)
                 if clock_text:
-                    ui.label(clock_text).classes("mr-1 text-[10px]")
+                    self._clock_label = ui.label(clock_text).classes("mr-1 text-[10px]")
 
                 ui.button(icon="content_copy", on_click=self._handle_copy).props(
                     "dense flat round size=xs"
@@ -272,6 +273,24 @@ class MthUserBubble(ui.column):
                     ).classes("mth-ink-muted hover:mth-ink-primary").tooltip(
                         "Edit prompt in composer"
                     )
+
+    def set_prompt(self, turn: MthTurnItem) -> None:
+        """Adopt a real prompt into a placeholder bubble (replay ordering)."""
+        self.turn = turn
+        self._masked_text, self._has_secrets = mask_secrets(turn.user_text)
+        self._revealed = False
+        display_source = self._masked_text if self._has_secrets else turn.user_text
+        self.quote_text, self._rest_text = split_quote_prefix(display_source)
+        self._unmasked_rest = split_quote_prefix(turn.user_text)[1]
+        quote_label = getattr(self, "quote_label", None)
+        if quote_label is not None:
+            quote_label.set_text(self.quote_text)
+            self._text_label.set_text(self._rest_text)
+        else:
+            self._text_label.set_text(display_source)
+        clock_label = getattr(self, "_clock_label", None)
+        if clock_label is not None:
+            clock_label.set_text(format_clock_time(turn.created_at))
 
     def _toggle_reveal(self) -> None:
         self._revealed = not self._revealed
@@ -892,8 +911,8 @@ class MthTrajectoryView(ui.column):
                         ui.input(placeholder="Search trajectory...")
                         .props("dense borderless")
                         .classes("flex-grow text-xs mth-font-mono")
-                        .on("input", self._on_search)
                     )
+                    bind_live_search(self.search_input, self._on_search)
 
             self.scroll_area = ui.scroll_area().classes("w-full flex-grow")
             with self.scroll_area:
@@ -1085,6 +1104,7 @@ class MthTimeline(ui.element):
 
         self.rendered_turns: dict[str, MthTurnItem] = {}
         self._turn_containers: dict[str, ui.column] = {}
+        self._user_bubbles: dict[str, MthUserBubble] = {}
         self._work_accordions: dict[str, ui.expansion] = {}
         self._tool_containers: dict[str, ui.column] = {}
         self._tool_cards: dict[str, MthToolCard] = {}
@@ -1348,6 +1368,12 @@ class MthTimeline(ui.element):
         for turn in session.turns:
             self.render_turn(turn)
 
+    def update_turn_prompt(self, turn: MthTurnItem) -> None:
+        """Refresh a rendered bubble after its placeholder turn adopts real text."""
+        bubble = self._user_bubbles.get(turn.turn_id)
+        if bubble is not None:
+            bubble.set_prompt(turn)
+
     def render_turn(self, turn: MthTurnItem) -> None:
         """Render a turn card with DSH WorkDetails grouping (hidden when empty)."""
         self._hide_hero()
@@ -1367,7 +1393,7 @@ class MthTimeline(ui.element):
             self._turn_containers[turn.turn_id] = turn_box
 
             with turn_box:
-                MthUserBubble(
+                self._user_bubbles[turn.turn_id] = MthUserBubble(
                     turn=turn,
                     on_fork=self.on_fork_turn,
                     on_edit=self.on_edit_prompt,
