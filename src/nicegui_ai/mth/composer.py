@@ -12,6 +12,7 @@ from nicegui import ui
 
 from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
+from .live_search import bind_live_search
 from .state import (
     MthAttachment,
     MthContextOccupancy,
@@ -66,6 +67,42 @@ def _badge_texts(opt: MthModelOption) -> list[str]:
     return texts
 
 
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    """True when every needle character appears in order in haystack."""
+    it = iter(haystack)
+    return all(ch in it for ch in needle)
+
+
+def _rank_fuzzy[T](
+    items: list[T],
+    needle: str,
+    *,
+    key: Callable[[T], list[str]],
+) -> list[T]:
+    """Filter+rank items dsh-style: prefix, substring, subsequence tiers.
+
+    Keys are pre-lowered candidate strings (name first, then title);
+    an item's tier is the best across its keys. Empty needle keeps order.
+    """
+    if not needle:
+        return list(items)
+    ranked: list[tuple[int, int, T]] = []
+    for index, item in enumerate(items):
+        tier: int | None = None
+        for candidate in key(item):
+            if candidate.startswith(needle):
+                tier = 0
+                break
+            if needle in candidate:
+                tier = min(tier, 1) if tier is not None else 1
+            elif _is_subsequence(needle, candidate):
+                tier = min(tier, 2) if tier is not None else 2
+        if tier is not None:
+            ranked.append((tier, index, item))
+    ranked.sort(key=lambda entry: (entry[0], entry[1]))
+    return [item for _, _, item in ranked]
+
+
 class MthModelSelectDialog(ui.dialog):
     """Searchable dialog for selecting LLM model and reasoning effort."""
 
@@ -116,7 +153,7 @@ class MthModelSelectDialog(ui.dialog):
                     .props("dense borderless autofocus")
                     .classes("flex-grow text-xs mth-ink-primary")
                 )
-                self.search_input.on("input", self._on_search)
+                bind_live_search(self.search_input, self._on_search)
 
             self.effort_row = ui.row().classes(
                 "w-full items-center justify-between py-1 px-1"
@@ -156,8 +193,11 @@ class MthModelSelectDialog(ui.dialog):
             self.effort_btn_group = ui.row().classes(
                 "items-center gap-1 mth-recessed p-0.5 rounded-xl"
             )
+            choices = [("", "Default")] + [
+                (eff, eff.capitalize()) for eff in _offered_efforts(opt)
+            ]
             with self.effort_btn_group:
-                for eff in _offered_efforts(opt):
+                for eff, label in choices:
                     is_active = eff == self.reasoning_effort
                     active_cls = (
                         "mth-btn-accent"
@@ -165,14 +205,14 @@ class MthModelSelectDialog(ui.dialog):
                         else "mth-ink-secondary hover:mth-ink-primary"
                     )
                     ui.button(
-                        eff.capitalize(),
+                        label,
                         on_click=lambda _, e=eff: self._set_effort(e),
                     ).props("dense flat no-caps size=xs").classes(
                         f"px-2.5 py-0.5 rounded-lg text-[11px] font-medium {active_cls}"
                     )
 
     def _set_effort(self, effort: str) -> None:
-        if effort not in _offered_efforts(self._selected_option()):
+        if effort and effort not in _offered_efforts(self._selected_option()):
             return
         self.reasoning_effort = effort
         self.clear()
@@ -262,21 +302,26 @@ class MthModelSelectDialog(ui.dialog):
 
 
 DEFAULT_PERMISSION_OPTIONS: list[dict[str, Any]] = [
-    {"value": "auto", "name": "Auto"},
+    {"value": "auto", "name": "Auto review"},
     {"value": "workspace-write", "name": "Workspace Write"},
-    {"value": "read-only", "name": "Read-Only"},
-    {"value": "danger-full-access", "name": "Full Access"},
+    {"value": "read-only", "name": "Read Only"},
+    {"value": "danger-full-access", "name": "Full access"},
 ]
 
 #: Presets whose enablement confirms first, keyed by host catalog vocabulary.
-ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str]] = {
+#: (title, description, acknowledge label, enable label) — dsh accessEn copy.
+ELEVATED_PERMISSION_TITLES: dict[str, tuple[str, str, str, str]] = {
     "danger-full-access": (
-        "Enable Full Access?",
-        "Full file access without approval prompts; shell commands and file mutations run unconfined.",
+        "Enable Full access?",
+        "Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.",
+        "I understand the risks and want to continue",
+        "Enable Full access",
     ),
     "auto": (
-        "Enable Auto Approval?",
-        "Auto approves standard workspace actions automatically without per-tool confirmation.",
+        "Enable Auto review (experimental)?",
+        "Auto review runs without a sandbox. Before every native tool call and PTC inner call, the same model as the current agent reviews whether to allow it; you approve or reject each call it denies. This feature is experimental, can falsely allow or deny actions, and uses additional tokens.",
+        "I understand these risks and want to continue",
+        "Enable Auto review",
     ),
 }
 
@@ -370,6 +415,7 @@ class MthComposer(ui.column):
         self.pending_submission: tuple[str, list[MthAttachment]] | None = None
 
         self.slash_commands = slash_commands or list(DEFAULT_SLASH_COMMANDS)
+        self.skill_catalog: list[dict[str, Any]] = []
         self.help_dialog: Any = None
         self.is_running = False
         self.current_model = current_model
@@ -634,6 +680,9 @@ class MthComposer(ui.column):
         self._render_permission_menu()
 
     def _permission_label(self, value: str) -> str:
+        # dsh overrides the auto label from locale copy regardless of host name.
+        if value == "auto":
+            return "Auto review"
         for option in self._permission_options:
             if str(option.get("value", "")) == value:
                 name = option.get("name") or option.get("label") or option.get("title")
@@ -662,11 +711,16 @@ class MthComposer(ui.column):
                 on_click=lambda _, v=value: self._request_permission_change(v)
             ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg"):
                 with ui.row().classes("w-full items-center justify-between gap-2"):
-                    ui.label(label).classes(
-                        "mth-ink-primary font-medium"
-                        if self.permission_preset == value
-                        else "mth-ink-secondary"
-                    )
+                    with ui.row().classes("items-center gap-1.5"):
+                        ui.label(label).classes(
+                            "mth-ink-primary font-medium"
+                            if self.permission_preset == value
+                            else "mth-ink-secondary"
+                        )
+                        if value == "auto":
+                            ui.label("EXP").classes(
+                                "text-[9px] font-bold mth-ink-warn border mth-border-seam rounded px-1 py-px"
+                            )
                     if self.permission_preset == value:
                         ui.icon("check", size="14px").classes("mth-ink-accent")
 
@@ -750,9 +804,9 @@ class MthComposer(ui.column):
                         ):
                             ui.label("Effort").classes("mth-ink-secondary")
                             with ui.row().classes("items-center gap-1"):
-                                ui.label(self.reasoning_effort.capitalize()).classes(
-                                    "mth-ink-primary font-medium"
-                                )
+                                ui.label(
+                                    (self.reasoning_effort or "Default").capitalize()
+                                ).classes("mth-ink-primary font-medium")
                                 ui.icon("chevron_right", size="15px").classes(
                                     "mth-ink-muted"
                                 )
@@ -761,6 +815,19 @@ class MthComposer(ui.column):
                             .props("anchor='top end' self='top start'")
                             .classes("mth-menu-surface p-1.5 min-w-[160px]")
                         ):
+                            with ui.menu_item(
+                                on_click=lambda _: self._handle_model_selected(
+                                    self.current_model, ""
+                                )
+                            ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"):
+                                with ui.row().classes(
+                                    "w-full items-center justify-between gap-2"
+                                ):
+                                    ui.label("Default").classes("mth-ink-primary")
+                                    if not self.reasoning_effort:
+                                        ui.icon("check", size="14px").classes(
+                                            "mth-ink-accent"
+                                        )
                             for eff in offered_efforts:
                                 with ui.menu_item(
                                     on_click=lambda _, e=eff: (
@@ -802,35 +869,75 @@ class MthComposer(ui.column):
 
     def _render_slash_popover(self, query: str = "") -> None:
         self.slash_popover.clear()
-        needle = query.strip().lower()
-        matching = [
-            token
-            for token in self.slash_commands
-            if not needle or token.lower().startswith(needle)
-        ]
+        # The input handler passes the typed token verbatim ("/adr"); match
+        # slash-insensitively. Ranking mirrors dsh TextSearchIndex: name
+        # prefix, then name substring, then ordered-subsequence fuzzy;
+        # equal tiers keep catalog order.
+        needle = query.strip().lstrip("/").lower()
+        cmd_map = {c.token: c for c in DEFAULT_COMMANDS}
+        # dsh fuzzy-matches command names/titles, not descriptions: "/adr"
+        # surfaces no commands there, so key commands by name alone.
+        matching_commands = _rank_fuzzy(
+            self.slash_commands,
+            needle,
+            key=lambda token: [token.lower().lstrip("/")],
+        )
+        matching_skills = _rank_fuzzy(
+            self.skill_catalog,
+            needle,
+            key=lambda skill: [str(skill.get("name", "")).lower()],
+        )
         with self.slash_popover:
-            ui.label("Commands & Skills").classes(
-                "text-[11px] font-semibold mth-ink-muted px-2 py-1"
-            )
-            cmd_map = {c.token: c for c in DEFAULT_COMMANDS}
-            if not matching:
+            if matching_commands:
+                ui.label("Commands").classes(
+                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
+                )
+                for token in matching_commands:
+                    desc = (
+                        cmd_map[token].description
+                        if token in cmd_map
+                        else "Run command"
+                    )
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                        )
+                        .on(
+                            "click",
+                            lambda _, t=token: self._select_slash_command(t),
+                        )
+                    ):
+                        ui.label(token).classes(
+                            "mth-font-mono font-semibold mth-ink-accent"
+                        )
+                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
+            if matching_skills:
+                ui.label("Skills").classes(
+                    "text-[11px] font-semibold mth-ink-muted px-2 py-1"
+                )
+                for skill in matching_skills:
+                    name = str(skill.get("name", ""))
+                    if not name:
+                        continue
+                    desc = str(skill.get("description", "") or "")
+                    if not skill.get("modelInvocable", True):
+                        desc = f"user-only · {desc}" if desc else "user-only"
+                    with (
+                        ui.row()
+                        .classes(
+                            "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+                        )
+                        .on("click", lambda _, n=name: self._insert_skill(n))
+                    ):
+                        ui.label(name).classes(
+                            "mth-font-mono font-semibold mth-ink-accent"
+                        )
+                        ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
+            if not matching_commands and not matching_skills:
                 ui.label("No matching commands").classes(
                     "px-2.5 py-1.5 text-xs mth-ink-muted"
                 )
-                return
-            for token in matching:
-                desc = cmd_map[token].description if token in cmd_map else "Run command"
-                with (
-                    ui.row()
-                    .classes(
-                        "w-full items-center justify-between px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                    )
-                    .on("click", lambda _, t=token: self._select_slash_command(t))
-                ):
-                    ui.label(token).classes(
-                        "mth-font-mono font-semibold mth-ink-accent"
-                    )
-                    ui.label(desc).classes("mth-ink-secondary text-[11px] truncate")
 
     def _render_ref_popover(self, query: str = "") -> None:
         self.ref_popover.clear()
@@ -1084,6 +1191,18 @@ class MthComposer(ui.column):
         self._reset_ref_state()
         self._render_ref_popover(self._ref_query)
 
+    def _insert_skill(self, name: str) -> None:
+        """Insert a ``/skill `` invocation, replacing the typed slash query."""
+        cleaned = name.strip().lstrip("/")
+        if not cleaned:
+            return
+        existing = self.input.value or ""
+        slash_idx = existing.rfind("/")
+        if slash_idx != -1 and " " not in existing[slash_idx:]:
+            existing = existing[:slash_idx]
+        self.input.set_value(f"{existing.rstrip()} /{cleaned} ".lstrip())
+        self.slash_popover.classes(add="hidden")
+
     def _insert_reference(self, token: str) -> None:
         cleaned = token.strip()
         if not cleaned:
@@ -1106,6 +1225,10 @@ class MthComposer(ui.column):
         if sessions is not None:
             self.available_sessions = list(sessions)
         self._render_ref_popover()
+
+    def set_skill_catalog(self, skills: list[dict[str, Any]]) -> None:
+        """Update the `/` popover Skills section (host skills/list rows)."""
+        self.skill_catalog = list(skills or [])
 
     def set_placeholder(self, text: str) -> None:
         """Update textarea placeholder text dynamically."""
@@ -1266,8 +1389,7 @@ class MthComposer(ui.column):
                 with items_box:
                     self._render_model_menu_items(str(search_in.value or ""))
 
-            search_in.on("input", _refresh)
-            search_in.on("update:model-value", _refresh)
+            bind_live_search(search_in, _refresh)
             _refresh()
         else:
             self._render_model_menu_items()
@@ -1331,15 +1453,18 @@ class MthComposer(ui.column):
             self.on_model_change(model, effective)
 
     def _request_permission_change(self, preset: str) -> None:
-        """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity)."""
+        """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity).
+
+        Mirrors dsh RiskConfirmation: the enable action stays unavailable
+        until the explicit acknowledgement checkbox is checked; cancel
+        (button, backdrop, or Escape) applies nothing.
+        """
         if preset not in ("danger-full-access", "auto") or (
             preset == self.permission_preset
         ):
             self._set_permission(preset)
             return
-        elevated = ELEVATED_PERMISSION_TITLES.get(preset, (preset.title(), ""))
-        title = elevated[0]
-        desc = elevated[1]
+        title, desc, acknowledge, enable = ELEVATED_PERMISSION_TITLES[preset]
         with (
             ui.dialog() as dialog,
             ui.card().classes(
@@ -1347,30 +1472,42 @@ class MthComposer(ui.column):
             ),
         ):
             with ui.row().classes("items-center gap-2"):
-                ui.icon("shield", size="18px").classes("mth-ink-warn")
+                ui.icon("warning", size="18px").classes("mth-ink-warn")
                 ui.label(title).classes("text-sm font-semibold mth-ink-primary")
             ui.label(desc).classes("text-xs mth-ink-secondary leading-relaxed")
+
+            def _confirm() -> None:
+                self._set_permission(preset)
+                dialog.close()
+
+            def _acknowledged(e: Any) -> None:
+                if e.value:
+                    confirm_btn.enable()
+                else:
+                    confirm_btn.disable()
+
+            ui.checkbox(acknowledge, on_change=_acknowledged).classes(
+                "text-xs mth-ink-secondary"
+            )
             with ui.row().classes("w-full justify-end gap-2 pt-1"):
                 ui.button("Cancel", on_click=dialog.close).props(
                     "dense flat no-caps size=sm"
                 ).classes("mth-ink-secondary")
-
-                def _confirm() -> None:
-                    self._set_permission(preset)
-                    dialog.close()
-
-                ui.button("Confirm", on_click=_confirm).props(
-                    "dense unelevated no-caps size=sm"
-                ).classes("mth-btn-accent px-4")
+                confirm_btn = (
+                    ui.button(enable, on_click=_confirm)
+                    .props("dense unelevated no-caps size=sm")
+                    .classes("mth-btn-accent px-4")
+                )
+            confirm_btn.disable()
         dialog.open()
 
     def _set_permission(self, preset: str) -> None:
         self.permission_preset = preset
         preset_labels = {
-            "auto": "Auto",
+            "auto": "Auto review",
             "workspace-write": "Workspace Write",
-            "read-only": "Read-Only",
-            "danger-full-access": "Full Access",
+            "read-only": "Read Only",
+            "danger-full-access": "Full access",
         }
         self.perm_btn.text = preset_labels.get(preset, preset)
         if self.on_permission_change:
