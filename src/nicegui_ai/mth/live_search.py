@@ -19,9 +19,7 @@ from nicegui import ui
 __all__ = ["bind_live_search"]
 
 
-def bind_live_search(
-    element: ui.input, handler: Callable[[Any], Any]
-) -> ui.input:
+def bind_live_search(element: ui.input, handler: Callable[[Any], Any]) -> ui.input:
     """Invoke *handler* on each keystroke once the input value has synced."""
     element.on("input", handler)
     element.on("update:model-value", handler)
