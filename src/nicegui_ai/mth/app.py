@@ -26,6 +26,7 @@ from .state import (
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
+    iso_from_epoch,
     workspace_display_name,
 )
 from .stats_view import MthStatsView
@@ -886,13 +887,22 @@ class MthApp(ui.element):
             ),
             payload=dict(raw.get("payload", payload)),
         )
+        entry_ts = iso_from_epoch(raw.get("time"))
+        if entry_ts:
+            entry.timestamp = entry_ts
         sess = self.state.get_active_session()
         if sess is not None:
             sess.trajectory.append(entry)
         self.trajectory_view.add_entry(entry)
 
+        if kind == "user-message":
+            self._apply_user_message(payload)
+            return
+
         turn = self.state.get_active_turn()
         if turn is None:
+            if kind in ("raw", "turn-start", "turn-end", "usage"):
+                return
             turn = self.state.add_turn("(session stream)")
             self.timeline.render_turn(turn)
             self._sync_header_chrome()
@@ -1083,6 +1093,7 @@ class MthApp(ui.element):
                     # Category-only causes (user/parent/disposed) carry no
                     # text: a user-initiated stop is not an error banner,
                     # matching the silent completed/blocked convention.
+            turn.is_deliberating = False
             self.composer.set_running(False)
             self.timeline.stop_running_tail()
             self.timeline.set_reasoning_running(turn.turn_id, False)
@@ -1678,6 +1689,36 @@ class MthApp(ui.element):
 
     def _handle_file_select(self, file_path: str) -> None:
         self.inspector_drawer.show_file(file_path)
+
+    def _apply_user_message(self, payload: dict[str, Any]) -> None:
+        """Attach a projected user turn with its real prompt text and time.
+
+        Live sends already rendered an optimistic bubble (same text while
+        deliberating) — adopt nothing. A placeholder turn created by an
+        earlier content event adopts the real text in place. Anything else
+        is a replayed/next turn and gets a fresh bubble.
+        """
+        text = str(payload.get("text", ""))
+        if not text:
+            return
+        created_at = iso_from_epoch(payload.get("time"))
+        turn = self.state.get_active_turn()
+        if turn is not None and turn.user_text == text and turn.is_deliberating:
+            return
+        if (
+            turn is not None
+            and turn.user_text == "(session stream)"
+            and not turn.assistant_text
+            and not turn.tool_calls
+        ):
+            turn.user_text = text
+            if created_at:
+                turn.created_at = created_at
+            self.timeline.update_turn_prompt(turn)
+            return
+        turn = self.state.add_turn(text, created_at=created_at)
+        self.timeline.render_turn(turn)
+        self._sync_header_chrome()
 
     def _handle_send(self, text: str) -> None:
         if self.on_send_prompt:

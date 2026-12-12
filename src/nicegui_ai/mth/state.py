@@ -214,6 +214,16 @@ class MthTurnItem:
     action_cards: list[dict[str, Any]] = field(default_factory=list)
 
 
+def iso_from_epoch(value: Any) -> str | None:
+    """ISO-8601 UTC string for an epoch-seconds timestamp, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value), UTC).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
 def format_clock_time(iso_str: str) -> str:
     """Format an ISO timestamp into a user-friendly clock time (e.g. '10:45 PM')."""
     try:
@@ -628,7 +638,7 @@ class MthAppState:
                 return s
         return None
 
-    def add_turn(self, user_text: str) -> MthTurnItem:
+    def add_turn(self, user_text: str, created_at: str | None = None) -> MthTurnItem:
         """Add a new turn to the active session."""
         session = self.get_active_session()
         if not session:
@@ -637,6 +647,7 @@ class MthAppState:
         turn = MthTurnItem(
             turn_id=str(uuid.uuid4())[:8],
             user_text=user_text,
+            **({"created_at": created_at} if created_at else {}),
         )
         session.turns.append(turn)
         session.draft = False
