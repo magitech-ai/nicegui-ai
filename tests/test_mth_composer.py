@@ -1,6 +1,9 @@
 """Tests for mth composer module."""
 
-from nicegui_ai.mth.composer import MthComposer
+from nicegui import ui
+
+from nicegui_ai.mth.composer import MthComposer, MthModelSelectDialog
+from nicegui_ai.mth.state import MthAppState, MthModelOption
 
 
 def test_mth_composer_init():
@@ -204,3 +207,193 @@ def test_mth_composer_submit_avoids_double_send_with_attachment_callback() -> No
         assert len(sess.turns) == initial_turns + 1
         assert app_plain == []
         assert app_with_att == [("single submit", [])]
+
+
+def _label_texts(element: object) -> list[str]:
+    return [
+        str(descendant.text)
+        for descendant in element.descendants()  # type: ignore[attr-defined]
+        if isinstance(descendant, ui.label)
+    ]
+
+
+def _button_texts(element: object) -> list[str]:
+    return [
+        str(descendant.text)
+        for descendant in element.descendants()  # type: ignore[attr-defined]
+        if isinstance(descendant, ui.button) and getattr(descendant, "text", "")
+    ]
+
+
+def _router_option() -> MthModelOption:
+    """Free router model: declares no reasoning efforts (settled contract)."""
+    return MthModelOption(
+        provider="kilo",
+        id="kilo-auto/free",
+        name="Kilo Auto (Free)",
+        free=True,
+    )
+
+
+def _pinned_option() -> MthModelOption:
+    """Pinned model declaring only low/high efforts."""
+    return MthModelOption(
+        provider="openrouter",
+        id="pinned/model",
+        name="Pinned Model",
+        reasoning_efforts=("low", "high"),
+    )
+
+
+def test_mth_model_option_free_and_efforts_defaults() -> None:
+    router = MthModelOption(provider="kilo", id="kilo-auto/free")
+    assert router.reasoning_efforts == ()
+    assert router.free is False
+
+    pinned = _pinned_option()
+    assert pinned.free is False
+    assert pinned.reasoning_efforts == ("low", "high")
+    assert pinned.effective_effort("low") == "low"
+    assert pinned.effective_effort("medium") == ""
+    assert router.effective_effort("high") == ""
+
+
+def test_mth_composer_no_effort_model_clears_effort_and_hides_controls() -> None:
+    changes: list[tuple[str, str]] = []
+    with ui.column():
+        composer = MthComposer(on_model_change=lambda m, e: changes.append((m, e)))
+        composer.set_available_models(
+            [_pinned_option(), _router_option()], current="pinned/model"
+        )
+        composer._handle_model_selected("pinned/model", "high")
+        assert composer.reasoning_effort == "high"
+        assert changes[-1] == ("pinned/model", "high")
+        pinned_texts = _label_texts(composer.model_btn)
+        assert "Effort" in pinned_texts
+        assert "High" in pinned_texts
+        assert "Medium" not in pinned_texts
+
+        composer._handle_model_selected("kilo-auto/free", composer.reasoning_effort)
+        assert composer.current_model == "kilo-auto/free"
+        assert composer.reasoning_effort == ""
+        assert changes[-1] == ("kilo-auto/free", "")
+        router_texts = _label_texts(composer.model_btn)
+        assert "Kilo Auto (Free)" in router_texts
+        assert "Free" in router_texts
+        assert "Effort" not in router_texts
+        assert "High" not in router_texts
+
+
+def test_mth_composer_declaring_model_rejects_undeclared_effort() -> None:
+    changes: list[tuple[str, str]] = []
+    with ui.column():
+        composer = MthComposer(on_model_change=lambda m, e: changes.append((m, e)))
+        composer.set_available_models([_pinned_option()], current="pinned/model")
+        composer._handle_model_selected("pinned/model", "medium")
+        assert composer.reasoning_effort == ""
+        assert changes[-1] == ("pinned/model", "")
+
+
+def test_mth_model_dialog_efforts_follow_selected_model() -> None:
+    selected: list[tuple[str, str]] = []
+    with ui.column():
+        dialog = MthModelSelectDialog(
+            current_model="kilo-auto/free",
+            available_models=[_router_option(), _pinned_option()],
+            reasoning_effort="high",
+            on_select=lambda m, e: selected.append((m, e)),
+        )
+        # Router selected: stale effort cleared, no effort controls offered.
+        assert dialog.reasoning_effort == ""
+        assert "Reasoning effort" not in _label_texts(dialog)
+        assert _button_texts(dialog) == ["Apply"]
+        assert _label_texts(dialog).count("Free") == 1
+        dialog._set_effort("high")
+        assert dialog.reasoning_effort == ""
+
+        dialog._select_model("pinned/model")
+        assert "Reasoning effort" in _label_texts(dialog)
+        offered = [t for t in _button_texts(dialog) if t in {"Low", "Medium", "High"}]
+        assert offered == ["Low", "High"]
+        dialog._set_effort("low")
+        assert dialog.reasoning_effort == "low"
+
+        dialog._select_model("kilo-auto/free")
+        assert dialog.reasoning_effort == ""
+        assert "Reasoning effort" not in _label_texts(dialog)
+        dialog._confirm()
+        assert selected == [("kilo-auto/free", "")]
+
+
+def test_mth_composer_free_badge_rendering() -> None:
+    legacy_free = MthModelOption(
+        provider="openrouter",
+        id="legacy/free",
+        name="Legacy Free",
+        badge="Free",
+        free=True,
+    )
+    paid = MthModelOption(
+        provider="openrouter",
+        id="paid/model",
+        name="Paid Model",
+        reasoning_efforts=("low", "medium", "high"),
+    )
+    with ui.column():
+        composer = MthComposer()
+        composer.set_available_models([legacy_free, paid], current="paid/model")
+        # Picker lists both: legacy Free badge rendered once, never duplicated.
+        assert _label_texts(composer.model_btn).count("Free") == 1
+
+        dialog = MthModelSelectDialog(
+            current_model="paid/model",
+            available_models=[legacy_free, paid],
+            reasoning_effort="low",
+            on_select=lambda m, e: None,
+        )
+        assert _label_texts(dialog).count("Free") == 1
+
+
+def test_mth_app_state_model_selection_clears_effort() -> None:
+    assert (
+        MthAppState(
+            available_models=[_router_option()], current_model="kilo-auto/free"
+        ).reasoning_effort
+        == ""
+    )
+    state = MthAppState(
+        available_models=[_pinned_option(), _router_option()],
+        current_model="pinned/model",
+    )
+    state.set_reasoning_effort("high")
+    assert state.reasoning_effort == "high"
+    state.set_model("kilo-auto/free")
+    assert state.reasoning_effort == ""
+    state.set_reasoning_effort("high")
+    assert state.reasoning_effort == ""
+
+    # A model absent from the catalog keeps the legacy pass-through behaviour.
+    state.set_model("ghost/model")
+    state.set_reasoning_effort("high")
+    assert state.reasoning_effort == "high"
+    state.set_model("pinned/model")
+    assert state.reasoning_effort == "high"
+    state.set_reasoning_effort("medium")
+    assert state.reasoning_effort == ""
+
+
+def test_mth_app_model_change_clears_state_effort_for_router() -> None:
+    from nicegui_ai.mth.app import MthApp
+
+    with ui.column():
+        app = MthApp(
+            state=MthAppState(
+                available_models=[_pinned_option(), _router_option()],
+                current_model="pinned/model",
+            )
+        )
+        app._handle_model_change("pinned/model", "high")
+        assert app.state.reasoning_effort == "high"
+        app._handle_model_change("kilo-auto/free", "high")
+        assert app.state.current_model == "kilo-auto/free"
+        assert app.state.reasoning_effort == ""

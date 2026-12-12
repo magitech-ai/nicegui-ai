@@ -24,6 +24,46 @@ from .state import (
 from .stats_pills import MthStatsPills
 from .tool_card import MthApprovalPanel
 
+#: Efforts offered while the host catalog does not name the selected model
+#: (legacy pass-through for string-only model tracking).
+_LEGACY_EFFORTS: tuple[str, ...] = ("low", "medium", "high")
+
+
+def _option_for_model(
+    models: list[MthModelOption], model_id: str
+) -> MthModelOption | None:
+    """Catalog entry for ``model_id``, or None when the catalog does not name it."""
+    for opt in models:
+        if opt.id == model_id:
+            return opt
+    return None
+
+
+def _offered_efforts(opt: MthModelOption | None) -> tuple[str, ...]:
+    """Efforts to offer for a model: exactly its declared set (legacy if unnamed)."""
+    return _LEGACY_EFFORTS if opt is None else opt.reasoning_efforts
+
+
+def _effective_effort(models: list[MthModelOption], model_id: str, effort: str) -> str:
+    """Sanitize ``effort`` for ``model_id`` against its catalog declaration.
+
+    An unnamed model passes the effort through untouched; a named model
+    keeps only efforts it declares (models declaring none yield ``""``).
+    """
+    opt = _option_for_model(models, model_id)
+    return effort if opt is None else opt.effective_effort(effort)
+
+
+def _badge_texts(opt: MthModelOption) -> list[str]:
+    """Badge labels for a model row: the host badge plus Free when flagged.
+
+    A host badge already reading "Free" (legacy catalogs) is not duplicated.
+    """
+    texts = [opt.badge] if opt.badge else []
+    if opt.free and opt.badge.strip().lower() != "free":
+        texts.append("Free")
+    return texts
+
 
 class MthModelSelectDialog(ui.dialog):
     """Searchable dialog for selecting LLM model and reasoning effort."""
@@ -38,7 +78,11 @@ class MthModelSelectDialog(ui.dialog):
         super().__init__()
         self.selected_model = current_model
         self.available_models: list[MthModelOption] = list(available_models or [])
-        self.reasoning_effort = reasoning_effort
+        self.reasoning_effort = _effective_effort(
+            self.available_models, current_model, reasoning_effort
+        )
+        self.effort_btn_group: Any = None
+        self.effort_row: Any = None
         self.on_select = on_select
         self.search_query = ""
         self._build_ui()
@@ -73,30 +117,10 @@ class MthModelSelectDialog(ui.dialog):
                 )
                 self.search_input.on("input", self._on_search)
 
-            with ui.row().classes("w-full items-center justify-between py-1 px-1"):
-                with ui.row().classes("items-center gap-1.5"):
-                    ui.icon("psychology", size="16px").classes("mth-ink-accent")
-                    ui.label("Reasoning effort").classes(
-                        "text-xs mth-ink-secondary font-medium"
-                    )
-
-                self.effort_btn_group = ui.row().classes(
-                    "items-center gap-1 mth-recessed p-0.5 rounded-xl"
-                )
-                with self.effort_btn_group:
-                    for eff in ["low", "medium", "high"]:
-                        is_active = eff == self.reasoning_effort
-                        active_cls = (
-                            "mth-btn-accent"
-                            if is_active
-                            else "mth-ink-secondary hover:mth-ink-primary"
-                        )
-                        ui.button(
-                            eff.capitalize(),
-                            on_click=lambda _, e=eff: self._set_effort(e),
-                        ).props("dense flat no-caps size=xs").classes(
-                            f"px-2.5 py-0.5 rounded-lg text-[11px] font-medium {active_cls}"
-                        )
+            self.effort_row = ui.row().classes(
+                "w-full items-center justify-between py-1 px-1"
+            )
+            self._render_effort_controls()
 
             self.model_list_container = ui.column().classes(
                 "w-full gap-1 max-h-[220px] overflow-y-auto pr-1"
@@ -112,7 +136,43 @@ class MthModelSelectDialog(ui.dialog):
         self.search_query = (self.search_input.value or "").strip().lower()
         self._render_model_list()
 
+    def _selected_option(self) -> MthModelOption | None:
+        return _option_for_model(self.available_models, self.selected_model)
+
+    def _render_effort_controls(self) -> None:
+        """Render effort choices for the selected model (hidden when it declares none)."""
+        self.effort_row.clear()
+        self.effort_btn_group = None
+        opt = self._selected_option()
+        if opt is not None and not opt.reasoning_efforts:
+            return
+        with self.effort_row:
+            with ui.row().classes("items-center gap-1.5"):
+                ui.icon("psychology", size="16px").classes("mth-ink-accent")
+                ui.label("Reasoning effort").classes(
+                    "text-xs mth-ink-secondary font-medium"
+                )
+            self.effort_btn_group = ui.row().classes(
+                "items-center gap-1 mth-recessed p-0.5 rounded-xl"
+            )
+            with self.effort_btn_group:
+                for eff in _offered_efforts(opt):
+                    is_active = eff == self.reasoning_effort
+                    active_cls = (
+                        "mth-btn-accent"
+                        if is_active
+                        else "mth-ink-secondary hover:mth-ink-primary"
+                    )
+                    ui.button(
+                        eff.capitalize(),
+                        on_click=lambda _, e=eff: self._set_effort(e),
+                    ).props("dense flat no-caps size=xs").classes(
+                        f"px-2.5 py-0.5 rounded-lg text-[11px] font-medium {active_cls}"
+                    )
+
     def _set_effort(self, effort: str) -> None:
+        if effort not in _offered_efforts(self._selected_option()):
+            return
         self.reasoning_effort = effort
         self.clear()
         self._build_ui()
@@ -171,8 +231,8 @@ class MthModelSelectDialog(ui.dialog):
                             else "mth-ink-secondary"
                         )
                     )
-                    if opt.badge:
-                        ui.label(opt.badge).classes(
+                    for badge_text in _badge_texts(opt):
+                        ui.label(badge_text).classes(
                             "text-[9px] px-1.5 py-0.5 rounded-full "
                             "mth-recessed mth-ink-accent"
                         )
@@ -185,10 +245,17 @@ class MthModelSelectDialog(ui.dialog):
 
     def _select_model(self, model_name: str) -> None:
         self.selected_model = model_name
+        self.reasoning_effort = _effective_effort(
+            self.available_models, model_name, self.reasoning_effort
+        )
         self._render_model_list()
+        self._render_effort_controls()
 
     def _confirm(self) -> None:
         self.close()
+        self.reasoning_effort = _effective_effort(
+            self.available_models, self.selected_model, self.reasoning_effort
+        )
         if self.on_select:
             self.on_select(self.selected_model, self.reasoning_effort)
 
@@ -306,7 +373,9 @@ class MthComposer(ui.column):
         self.is_running = False
         self.current_model = current_model
         self.available_models: list[MthModelOption] = list(available_models or [])
-        self.reasoning_effort = "medium"
+        self.reasoning_effort = _effective_effort(
+            self.available_models, current_model, "medium"
+        )
         self.permission_preset = permission_preset
         self.plan_mode = False
         self.teamwork_enabled = False
@@ -604,27 +673,26 @@ class MthComposer(ui.column):
 
     def _selected_model_option(self) -> MthModelOption | None:
         """Return the catalog entry matching ``current_model``, or None."""
-        for opt in self.available_models:
-            if opt.id == self.current_model:
-                return opt
-        return None
+        return _option_for_model(self.available_models, self.current_model)
 
     def _update_model_btn_label(self) -> None:
         self.model_btn.clear()
         selected_opt = self._selected_model_option()
+        offered_efforts = _offered_efforts(selected_opt)
         display_label = selected_opt.label() if selected_opt else "Select model"
         with self.model_btn:
             with ui.row().classes("items-center gap-1.5 flex-nowrap max-w-[260px]"):
-                if selected_opt and selected_opt.badge:
-                    ui.label(selected_opt.badge).classes(
-                        "text-[9px] px-1.5 py-0.5 rounded-full mth-recessed mth-ink-accent shrink-0"
-                    )
+                if selected_opt:
+                    for badge_text in _badge_texts(selected_opt):
+                        ui.label(badge_text).classes(
+                            "text-[9px] px-1.5 py-0.5 rounded-full mth-recessed mth-ink-accent shrink-0"
+                        )
                 ui.label(display_label).classes(
                     "text-xs mth-ink-primary truncate"
                     if selected_opt
                     else "text-xs mth-ink-secondary"
                 )
-                if selected_opt and self.reasoning_effort:
+                if self.reasoning_effort and self.reasoning_effort in offered_efforts:
                     ui.label(self.reasoning_effort.capitalize()).classes(
                         "text-[11px] mth-ink-muted shrink-0"
                     )
@@ -663,40 +731,47 @@ class MthComposer(ui.column):
                             on_click=self._open_model_dialog,
                         ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs")
 
-                # Row 2: Effort submenu
-                with ui.menu_item(auto_close=False).classes(
-                    "mth-row-hover rounded-lg px-2.5 py-2 text-xs"
-                ):
-                    with ui.row().classes("w-full items-center justify-between gap-3"):
-                        ui.label("Effort").classes("mth-ink-secondary")
-                        with ui.row().classes("items-center gap-1"):
-                            ui.label(self.reasoning_effort.capitalize()).classes(
-                                "mth-ink-primary font-medium"
-                            )
-                            ui.icon("chevron_right", size="15px").classes(
-                                "mth-ink-muted"
-                            )
-                    with (
-                        ui.menu()
-                        .props("anchor='top end' self='top start'")
-                        .classes("mth-menu-surface p-1.5 min-w-[160px]")
+                # Row 2: Effort submenu (hidden when the model declares no efforts)
+                if offered_efforts:
+                    with ui.menu_item(auto_close=False).classes(
+                        "mth-row-hover rounded-lg px-2.5 py-2 text-xs"
                     ):
-                        for eff in ("low", "medium", "high"):
-                            with ui.menu_item(
-                                on_click=lambda _, e=eff: self._handle_model_selected(
-                                    self.current_model, e
+                        with ui.row().classes(
+                            "w-full items-center justify-between gap-3"
+                        ):
+                            ui.label("Effort").classes("mth-ink-secondary")
+                            with ui.row().classes("items-center gap-1"):
+                                ui.label(self.reasoning_effort.capitalize()).classes(
+                                    "mth-ink-primary font-medium"
                                 )
-                            ).classes("mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"):
-                                with ui.row().classes(
-                                    "w-full items-center justify-between gap-2"
-                                ):
-                                    ui.label(eff.capitalize()).classes(
-                                        "mth-ink-primary"
-                                    )
-                                    if eff == self.reasoning_effort:
-                                        ui.icon("check", size="14px").classes(
-                                            "mth-ink-accent"
+                                ui.icon("chevron_right", size="15px").classes(
+                                    "mth-ink-muted"
+                                )
+                        with (
+                            ui.menu()
+                            .props("anchor='top end' self='top start'")
+                            .classes("mth-menu-surface p-1.5 min-w-[160px]")
+                        ):
+                            for eff in offered_efforts:
+                                with ui.menu_item(
+                                    on_click=lambda _, e=eff: (
+                                        self._handle_model_selected(
+                                            self.current_model, e
                                         )
+                                    )
+                                ).classes(
+                                    "mth-row-hover rounded-lg px-2.5 py-1.5 text-xs"
+                                ):
+                                    with ui.row().classes(
+                                        "w-full items-center justify-between gap-2"
+                                    ):
+                                        ui.label(eff.capitalize()).classes(
+                                            "mth-ink-primary"
+                                        )
+                                        if eff == self.reasoning_effort:
+                                            ui.icon("check", size="14px").classes(
+                                                "mth-ink-accent"
+                                            )
 
                 ui.separator().classes("my-1 opacity-30")
 
@@ -943,6 +1018,9 @@ class MthComposer(ui.column):
             served = {opt.id for opt in self.available_models}
             if self.current_model not in served:
                 self.current_model = self.available_models[0].id
+        self.reasoning_effort = _effective_effort(
+            self.available_models, self.current_model, self.reasoning_effort
+        )
         self._update_model_btn_label()
 
     def _model_options_by_provider(self) -> list[tuple[str, list[MthModelOption]]]:
@@ -1015,8 +1093,8 @@ class MthComposer(ui.column):
                             else "mth-ink-secondary truncate"
                         )
                         with ui.row().classes("items-center gap-1 shrink-0"):
-                            if opt.badge:
-                                ui.label(opt.badge).classes(
+                            for badge_text in _badge_texts(opt):
+                                ui.label(badge_text).classes(
                                     "text-[9px] px-1.5 py-0.5 rounded-full "
                                     "mth-recessed mth-ink-accent"
                                 )
@@ -1028,11 +1106,12 @@ class MthComposer(ui.column):
             )
 
     def _handle_model_selected(self, model: str, effort: str) -> None:
+        effective = _effective_effort(self.available_models, model, effort)
         self.current_model = model
-        self.reasoning_effort = effort
+        self.reasoning_effort = effective
         self._update_model_btn_label()
         if self.on_model_change:
-            self.on_model_change(model, effort)
+            self.on_model_change(model, effective)
 
     def _request_permission_change(self, preset: str) -> None:
         """Confirm elevated permission presets (danger-full-access / auto) before enabling (dsh parity)."""
