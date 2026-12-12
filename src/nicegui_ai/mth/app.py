@@ -1048,13 +1048,41 @@ class MthApp(ui.element):
         elif kind == "turn-end":
             reason = payload.get("reason")
             if isinstance(reason, dict):
-                failure = reason.get("failure")
-                fail_msg = failure.get("message") if isinstance(failure, dict) else None
-                err = fail_msg or reason.get("message")
-                if reason.get("kind") == "error" or err:
-                    self.timeline.add_error(
-                        turn.turn_id, str(err or "Turn ended with error")
+                # Canonical shapes: error carries {"message", "code"} under
+                # "error"; aborted carries a cause under "reason". Legacy
+                # failure/message shapes are normalized upstream and never
+                # emitted here, so they are not read.
+                if reason.get("kind") == "error":
+                    error = reason.get("error")
+                    message = (
+                        str(error.get("message") or "")
+                        if isinstance(error, dict)
+                        else ""
                     )
+                    code = (
+                        str(error.get("code") or "") if isinstance(error, dict) else ""
+                    )
+                    text = message or "Turn ended with error"
+                    if code:
+                        text = f"{text} ({code})"
+                    self.timeline.add_error(turn.turn_id, text)
+                elif reason.get("kind") == "aborted":
+                    cause = reason.get("reason")
+                    cause_text = ""
+                    if isinstance(cause, dict):
+                        raw_cause = cause.get("reason")
+                        cause_text = (
+                            str(raw_cause) if isinstance(raw_cause, str) else ""
+                        )
+                    elif isinstance(cause, str):
+                        cause_text = cause
+                    if cause_text:
+                        self.timeline.add_error(
+                            turn.turn_id, f"Turn aborted: {cause_text}"
+                        )
+                    # Category-only causes (user/parent/disposed) carry no
+                    # text: a user-initiated stop is not an error banner,
+                    # matching the silent completed/blocked convention.
             self.composer.set_running(False)
             self.timeline.stop_running_tail()
             self.timeline.set_reasoning_running(turn.turn_id, False)

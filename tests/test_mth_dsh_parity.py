@@ -321,7 +321,12 @@ def test_mth_app_events_settings_docks_and_views() -> None:
 
         app.apply_ui_event(
             "turn-end",
-            {"reason": {"kind": "error", "failure": {"message": "Quota exceeded"}}},
+            {
+                "reason": {
+                    "kind": "error",
+                    "error": {"message": "Quota exceeded", "code": "QUOTA"},
+                }
+            },
             {"seq": 6, "type": "turn/end", "payload": {"reason": {"kind": "error"}}},
         )
         app.apply_ui_event(
