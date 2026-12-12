@@ -14,6 +14,7 @@ from nicegui import core, ui
 from ..markdown import autolink_bare_urls
 from .action_card import MthActionCard, strip_action_card_blocks
 from .brand import spark_mark_html
+from .live_search import bind_live_search
 from .state import (
     MthDeliverableItem,
     MthSession,
@@ -910,8 +911,8 @@ class MthTrajectoryView(ui.column):
                         ui.input(placeholder="Search trajectory...")
                         .props("dense borderless")
                         .classes("flex-grow text-xs mth-font-mono")
-                        .on("input", self._on_search)
                     )
+                    bind_live_search(self.search_input, self._on_search)
 
             self.scroll_area = ui.scroll_area().classes("w-full flex-grow")
             with self.scroll_area:
