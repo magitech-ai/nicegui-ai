@@ -26,6 +26,7 @@ from .state import (
     MthTodoItem,
     MthTrajectoryEntry,
     ToolExecutionStatus,
+    iso_from_epoch,
     workspace_display_name,
 )
 from .stats_view import MthStatsView
@@ -283,6 +284,7 @@ class MthApp(ui.element):
         on_voice_audio: Callable[[str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
         on_draft_change: Callable[[str, str], Any] | None = None,
+        on_theme_change: Callable[[str], Any] | None = None,
         on_refresh_stats: Callable[[], Any] | None = None,
         on_refresh_forge: Callable[[], Any] | None = None,
         on_create_worktree: Callable[[str, str], Any] | None = None,
@@ -353,6 +355,7 @@ class MthApp(ui.element):
         self.on_voice_audio = on_voice_audio
         self.on_read_aloud = on_read_aloud
         self.on_draft_change = on_draft_change
+        self.on_theme_change = on_theme_change
         self._draft_key: str | None = None
         self.on_refresh_stats = on_refresh_stats
         self.on_refresh_forge = on_refresh_forge
@@ -422,7 +425,10 @@ class MthApp(ui.element):
                 on_open_settings=self.on_open_settings,
                 on_open_shortcuts=self.on_open_shortcuts,
                 on_navigate=self.on_navigate,
-                on_theme_change=lambda m: self.apply_settings(theme_mode=m),
+                on_theme_change=(
+                    self.on_theme_change
+                    or (lambda m: self.apply_settings(theme_mode=m))
+                ),
                 on_list_dir=self.on_list_dir,
                 on_create_dir=self.on_create_dir,
                 connection_status=self.state.connection_status,
@@ -886,13 +892,25 @@ class MthApp(ui.element):
             ),
             payload=dict(raw.get("payload", payload)),
         )
+        entry_ts = iso_from_epoch(raw.get("time"))
+        if entry_ts:
+            entry.timestamp = entry_ts
         sess = self.state.get_active_session()
         if sess is not None:
             sess.trajectory.append(entry)
         self.trajectory_view.add_entry(entry)
 
+        if kind == "user-message":
+            self._apply_user_message(payload)
+            return
+
         turn = self.state.get_active_turn()
         if turn is None:
+            # Raw/turn-start carry no handler below and must not mint a
+            # placeholder bubble. turn-end/usage still create one: error
+            # surfacing and token accounting attach to it (shipped behavior).
+            if kind in ("raw", "turn-start"):
+                return
             turn = self.state.add_turn("(session stream)")
             self.timeline.render_turn(turn)
             self._sync_header_chrome()
@@ -1030,9 +1048,7 @@ class MthApp(ui.element):
             turn.tokens_used = total_tok
             turn.uncached_input_tokens = in_tok
             turn.output_tokens = out_tok
-            self.state.metrics.uncached_input_tokens += in_tok
-            self.state.metrics.output_tokens += out_tok
-            self.composer.update_metrics(self.state.metrics)
+            self._sync_metrics_from_turns()
             # context_window has one source: the host session.stats payload,
             # applied through _handle_context_window. Usage records carry
             # token counts only, never the window.
@@ -1083,11 +1099,11 @@ class MthApp(ui.element):
                     # Category-only causes (user/parent/disposed) carry no
                     # text: a user-initiated stop is not an error banner,
                     # matching the silent completed/blocked convention.
+            turn.is_deliberating = False
             self.composer.set_running(False)
             self.timeline.stop_running_tail()
             self.timeline.set_reasoning_running(turn.turn_id, False)
-            self.state.metrics.turns += 1
-            self.composer.update_metrics(self.state.metrics)
+            self._sync_metrics_from_turns()
             nxt = self.composer.pop_next_queued()
             if nxt is not None:
                 self._handle_send(nxt.text)
@@ -1276,7 +1292,10 @@ class MthApp(ui.element):
     def toggle_theme(self) -> str:
         """Toggle between light and dark theme modes."""
         next_mode = "light" if self.state.theme_mode == "dark" else "dark"
-        self.apply_settings(theme_mode=next_mode)
+        if self.on_theme_change is not None:
+            self.on_theme_change(next_mode)
+        else:
+            self.apply_settings(theme_mode=next_mode)
         return next_mode
 
     def toggle_sidebar(self) -> None:
@@ -1589,6 +1608,7 @@ class MthApp(ui.element):
             self.title_label.set_text(sess.title)
             self.timeline.render_session(sess)
             self.trajectory_view.set_entries(sess.trajectory)
+        self._sync_metrics_from_turns()
         self._sync_header_chrome()
         self._sync_status_badge()
         if self.on_select_session:
@@ -1604,6 +1624,7 @@ class MthApp(ui.element):
         self.title_label.set_text(new_sess.title)
         self.timeline.render_session(new_sess)
         self.trajectory_view.set_entries(new_sess.trajectory)
+        self._sync_metrics_from_turns()
         self._sync_header_chrome()
         self._sync_status_badge()
         if self.on_new_session:
@@ -1678,6 +1699,54 @@ class MthApp(ui.element):
 
     def _handle_file_select(self, file_path: str) -> None:
         self.inspector_drawer.show_file(file_path)
+
+    def _apply_user_message(self, payload: dict[str, Any]) -> None:
+        """Attach a projected user turn with its real prompt text and time.
+
+        Live sends already rendered an optimistic bubble (same text while
+        deliberating) — adopt nothing. A placeholder turn created by an
+        earlier content event adopts the real text in place. Anything else
+        is a replayed/next turn and gets a fresh bubble.
+        """
+        text = str(payload.get("text", ""))
+        if not text:
+            return
+        created_at = iso_from_epoch(payload.get("time"))
+        turn = self.state.get_active_turn()
+        if turn is not None and turn.user_text == text and turn.is_deliberating:
+            return
+        if (
+            turn is not None
+            and turn.user_text == "(session stream)"
+            and not turn.assistant_text
+            and not turn.tool_calls
+        ):
+            turn.user_text = text
+            if created_at:
+                turn.created_at = created_at
+            self.timeline.update_turn_prompt(turn)
+            return
+        turn = self.state.add_turn(text, created_at=created_at)
+        self.timeline.render_turn(turn)
+        self._sync_header_chrome()
+
+    def _sync_metrics_from_turns(self) -> None:
+        """Recompute global metrics from the active session's turns.
+
+        Turn usage fields are assigned (not accumulated) per turn, so deriving
+        the totals makes replay idempotent and per-session: switching
+        sessions shows that session's own sums instead of a process-wide
+        accumulator that inflates on every replay.
+        """
+        session = self.state.get_active_session()
+        turns = session.turns if session is not None else []
+        metrics = self.state.metrics
+        metrics.turns = len(turns)
+        metrics.uncached_input_tokens = sum(t.uncached_input_tokens for t in turns)
+        metrics.cache_read_tokens = sum(t.cache_read_tokens for t in turns)
+        metrics.cache_write_tokens = sum(t.cache_write_tokens for t in turns)
+        metrics.output_tokens = sum(t.output_tokens for t in turns)
+        self.composer.update_metrics(metrics)
 
     def _handle_send(self, text: str) -> None:
         if self.on_send_prompt:

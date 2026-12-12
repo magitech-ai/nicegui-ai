@@ -404,6 +404,7 @@ def apply_theme_mode(mode: str = "dark") -> None:
                 ui.run_javascript(
                     "const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;"
                     "if (window.Quasar && window.Quasar.Dark) window.Quasar.Dark.set(isDark);"
+                    "document.documentElement.setAttribute('data-ds-dark-theme', isDark ? 'true' : 'false');"
                     "document.body && document.body.setAttribute('data-ds-dark-theme', isDark ? 'true' : 'false');"
                     "document.body && document.body.classList.toggle('body--dark', isDark);"
                     "document.body && document.body.classList.toggle('body--light', !isDark);"
@@ -412,6 +413,7 @@ def apply_theme_mode(mode: str = "dark") -> None:
                 is_dark = "true" if normalized == "dark" else "false"
                 ui.run_javascript(
                     f"if (window.Quasar && window.Quasar.Dark) window.Quasar.Dark.set({is_dark});"
+                    f"document.documentElement.setAttribute('data-ds-dark-theme', '{is_dark}');"
                     f"document.body && document.body.setAttribute('data-ds-dark-theme', '{is_dark}');"
                     f"document.body && document.body.classList.toggle('body--dark', {is_dark});"
                     f"document.body && document.body.classList.toggle('body--light', !{is_dark});"
