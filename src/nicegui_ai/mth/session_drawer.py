@@ -110,8 +110,11 @@ class MthSessionRow(ui.row):
                     elif not self.session.draft:
                         ui.label(format_relative_time(self.session.updated_at))
 
+                # The !important hover reveal is load-bearing: plain
+                # group-hover:flex loses the cascade to .hidden in the
+                # utilities layer, leaving row actions unreachable.
                 with ui.row().classes(
-                    "items-center gap-0.5 hidden group-hover:flex flex-nowrap"
+                    "items-center gap-0.5 hidden group-hover:flex! flex-nowrap"
                 ):
                     pin_icon = "push_pin" if not self.session.pinned else "keep_off"
                     ui.button(
