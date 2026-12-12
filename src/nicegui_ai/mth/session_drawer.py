@@ -9,6 +9,7 @@ from typing import Any
 from nicegui import ui
 
 from .brand import installed_build_version, spark_lockup_html, spark_mark_html
+from .live_search import bind_live_search
 from .plugins import MthUiPlugin
 from .state import MthCapabilities, MthSession, format_relative_time
 
@@ -653,8 +654,8 @@ class MthSessionDrawer(ui.element):
                     ui.input(placeholder="Search conversations...")
                     .props("dense borderless")
                     .classes("flex-grow text-xs mth-ink-primary")
-                    .on("input", self._handle_search)
                 )
+                bind_live_search(self.search_input, self._handle_search)
                 if self.search_filter:
                     self.search_input.set_value(self.search_filter)
                 ui.button(icon="close", on_click=self._clear_search).props(

@@ -11,6 +11,7 @@ from nicegui import ui
 
 from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
+from .live_search import bind_live_search
 from .state import (
     MthAttachment,
     MthContextOccupancy,
@@ -115,7 +116,7 @@ class MthModelSelectDialog(ui.dialog):
                     .props("dense borderless autofocus")
                     .classes("flex-grow text-xs mth-ink-primary")
                 )
-                self.search_input.on("input", self._on_search)
+                bind_live_search(self.search_input, self._on_search)
 
             self.effort_row = ui.row().classes(
                 "w-full items-center justify-between py-1 px-1"
@@ -1049,8 +1050,7 @@ class MthComposer(ui.column):
                 with items_box:
                     self._render_model_menu_items(str(search_in.value or ""))
 
-            search_in.on("input", _refresh)
-            search_in.on("update:model-value", _refresh)
+            bind_live_search(search_in, _refresh)
             _refresh()
         else:
             self._render_model_menu_items()
