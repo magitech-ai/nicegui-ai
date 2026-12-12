@@ -901,7 +901,10 @@ class MthApp(ui.element):
 
         turn = self.state.get_active_turn()
         if turn is None:
-            if kind in ("raw", "turn-start", "turn-end", "usage"):
+            # Raw/turn-start carry no handler below and must not mint a
+            # placeholder bubble. turn-end/usage still create one: error
+            # surfacing and token accounting attach to it (shipped behavior).
+            if kind in ("raw", "turn-start"):
                 return
             turn = self.state.add_turn("(session stream)")
             self.timeline.render_turn(turn)
