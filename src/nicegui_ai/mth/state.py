@@ -647,8 +647,9 @@ class MthAppState:
         turn = MthTurnItem(
             turn_id=str(uuid.uuid4())[:8],
             user_text=user_text,
-            **({"created_at": created_at} if created_at else {}),
         )
+        if created_at:
+            turn.created_at = created_at
         session.turns.append(turn)
         session.draft = False
         session.updated_at = datetime.now(UTC).isoformat()
