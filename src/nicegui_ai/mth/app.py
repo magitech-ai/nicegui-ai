@@ -283,6 +283,7 @@ class MthApp(ui.element):
         on_voice_audio: Callable[[str], Any] | None = None,
         on_read_aloud: Callable[[str], Any] | None = None,
         on_draft_change: Callable[[str, str], Any] | None = None,
+        on_theme_change: Callable[[str], Any] | None = None,
         on_refresh_stats: Callable[[], Any] | None = None,
         on_refresh_forge: Callable[[], Any] | None = None,
         on_create_worktree: Callable[[str, str], Any] | None = None,
@@ -353,6 +354,7 @@ class MthApp(ui.element):
         self.on_voice_audio = on_voice_audio
         self.on_read_aloud = on_read_aloud
         self.on_draft_change = on_draft_change
+        self.on_theme_change = on_theme_change
         self._draft_key: str | None = None
         self.on_refresh_stats = on_refresh_stats
         self.on_refresh_forge = on_refresh_forge
@@ -422,7 +424,10 @@ class MthApp(ui.element):
                 on_open_settings=self.on_open_settings,
                 on_open_shortcuts=self.on_open_shortcuts,
                 on_navigate=self.on_navigate,
-                on_theme_change=lambda m: self.apply_settings(theme_mode=m),
+                on_theme_change=(
+                    self.on_theme_change
+                    or (lambda m: self.apply_settings(theme_mode=m))
+                ),
                 on_list_dir=self.on_list_dir,
                 on_create_dir=self.on_create_dir,
                 connection_status=self.state.connection_status,
@@ -1276,7 +1281,10 @@ class MthApp(ui.element):
     def toggle_theme(self) -> str:
         """Toggle between light and dark theme modes."""
         next_mode = "light" if self.state.theme_mode == "dark" else "dark"
-        self.apply_settings(theme_mode=next_mode)
+        if self.on_theme_change is not None:
+            self.on_theme_change(next_mode)
+        else:
+            self.apply_settings(theme_mode=next_mode)
         return next_mode
 
     def toggle_sidebar(self) -> None:
