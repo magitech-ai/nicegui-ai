@@ -146,6 +146,16 @@ def test_inspector_more_menu_lists_tabs_and_marks_active() -> None:
     listener = next(iter(drawer.tabs_menu_items["jobs"]._event_listeners.values()))  # noqa: SLF001
     listener.handler(None)
     assert drawer.active_tab == "jobs"
+    # Switching away removes the check mark from the previous active item.
+    assert files_section.text == "Files"  # noqa: SLF001
+    jobs_section = next(iter(drawer.tabs_menu_items["jobs"].descendants()))
+    assert jobs_section.text == "✓ Jobs"  # noqa: SLF001
+    # The More label follows the Start tab's diff/preview file name.
+    from nicegui_ai.mth.state import MthDiffItem
+
+    drawer.show_diff(MthDiffItem(file_path="/tmp/foo.py", new_content="x"))
+    diff_section = next(iter(drawer.tabs_menu_items["diff"].descendants()))
+    assert diff_section.text == "✓ foo.py"  # noqa: SLF001
 
     # Capability-off tabs are disabled in the menu.
     bare = MthInspectorDrawer(capabilities=MthCapabilities())
