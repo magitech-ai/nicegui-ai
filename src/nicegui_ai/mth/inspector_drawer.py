@@ -1209,6 +1209,39 @@ class MthInspectorDrawer(ui.element):
                         .classes("text-xs px-2 py-1 whitespace-nowrap")
                     )
 
+                    # DSH folds the full tab list into a More menu so every
+                    # pane stays reachable when the strip is narrow.
+                    self.tabs_more_btn = (
+                        ui.button(icon="more_horiz")
+                        .props('dense flat round size=sm aria-label="More tools"')
+                        .classes("mth-ink-secondary mth-row-hover shrink-0")
+                    )
+                    with (
+                        self.tabs_more_btn,
+                        ui.menu().classes(
+                            "mth-menu-surface p-1.5 min-w-[180px]"
+                        ) as self.tabs_menu,
+                    ):
+                        self.tabs_menu_items: dict[str, ui.menu_item] = {}
+                        self.tabs_menu_labels: dict[str, str] = {}
+                        for tab_id, tab_label in (
+                            ("diff", first_label),
+                            ("files", "Files"),
+                            ("changes", "Changes"),
+                            ("terminal", "Terminal"),
+                            ("browser", "Browser"),
+                            ("jobs", "Jobs"),
+                            ("forge", "Forge"),
+                            ("timeline", "Tasks"),
+                            ("inspector", "Inspector"),
+                        ):
+                            item = ui.menu_item(
+                                tab_label,
+                                on_click=lambda _, t=tab_id: self.set_tab(t),
+                            ).classes("text-xs mth-row-hover px-3 py-1.5 rounded-lg")
+                            self.tabs_menu_items[tab_id] = item
+                            self.tabs_menu_labels[tab_id] = tab_label
+
                 with ui.row().classes("items-center gap-0.5 shrink-0 flex-nowrap"):
                     self.expand_btn = (
                         ui.button(icon="fullscreen", on_click=self.toggle_fullscreen)
@@ -1407,10 +1440,37 @@ class MthInspectorDrawer(ui.element):
             if btn is not None and not btn.visible:
                 btn.classes(add="hidden")
 
+        # More-menu keeps the full tab list reachable; each item is enabled
+        # only when its capability is on, and the active one is marked.
+        enabled_tabs = {
+            "diff": True,
+            "files": True,
+            "changes": True,
+            "terminal": self.capabilities.terminal,
+            "browser": self.capabilities.browser,
+            "jobs": self.capabilities.jobs,
+            "forge": forge_enabled,
+            "timeline": self.capabilities.timeline,
+            "inspector": self.capabilities.inspector,
+        }
+        for tab_id, item in getattr(self, "tabs_menu_items", {}).items():
+            item.props(remove="disable")
+            if not enabled_tabs.get(tab_id, False):
+                item.props("disable")
+            label = getattr(self, "tabs_menu_labels", {}).get(tab_id)
+            if label is None:
+                continue
+            shown = ("✓ " if tab_id == self.active_tab else "") + label
+            section = next(iter(item.descendants()), None)
+            if section is not None and hasattr(section, "set_text"):
+                section.set_text(shown)
+
     def show_diff(self, diff_item: MthDiffItem) -> None:
         """Display diff and switch to diff tab."""
         self.active_diff = diff_item
         self.diff_btn.set_text(Path(diff_item.file_path).name or "Diff")
+        if hasattr(self, "tabs_menu_labels"):
+            self.tabs_menu_labels["diff"] = self.diff_btn.text or "Start"
         self.diff_view.update_diff(diff_item)
         self.set_tab("diff")
 
@@ -1418,6 +1478,8 @@ class MthInspectorDrawer(ui.element):
         """Show a bounded host-provided binary preview in the diff tab."""
         self.diff_view.set_binary_preview(file_path, mime, data_url)
         self.diff_btn.set_text(Path(file_path).name or "Preview")
+        if hasattr(self, "tabs_menu_labels"):
+            self.tabs_menu_labels["diff"] = self.diff_btn.text or "Start"
         self.set_tab("diff")
 
     def show_file_text(self, file_path: str, text: str, *, eof: bool = True) -> None:
