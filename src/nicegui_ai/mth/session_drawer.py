@@ -1088,10 +1088,21 @@ class MthSessionDrawer(ui.element):
         self._build_ui()
 
     def toggle(self) -> None:
-        """Toggle between expanded drawer and collapsed 56px rail."""
+        """Toggle between expanded drawer and collapsed 56px rail.
+
+        DSH stages the collapse: the wide content keeps its expanded width and
+        fades out while the column track slides, then the rail mounts at the
+        settle with a single fade. Rapid re-toggles cancel the pending settle
+        so the latest state always wins.
+        """
         self.collapsed = not self.collapsed
         self._update_classes()
         self._build_ui()
+        for child in self.default_slot.children:
+            if self.collapsed:
+                child.classes(add="mp-drawer-rail-in")
+            else:
+                child.classes(add="mp-drawer-wide-in")
         if self.on_toggle_collapsed:
             self.on_toggle_collapsed(self.collapsed)
 

@@ -156,6 +156,19 @@ html, body {
   border-color: var(--mg-surface-seam) !important;
 }
 
+/* Sidebar collapse/expand: the new content fades in as the width track
+   settles. The wide content itself stays at its natural width while the
+   track clips it, so nothing reflows mid-slide (DSH staged swap). */
+.mp-drawer-rail-in { animation: mp-drawer-fade-in 150ms ease-out; }
+.mp-drawer-wide-in { animation: mp-drawer-fade-in 150ms ease-out; }
+@keyframes mp-drawer-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-drawer-rail-in, .mp-drawer-wide-in { animation: none; }
+}
+
 .mth-elevated,
 .mth-surface-card {
   background-color: var(--mg-surface-elevated) !important;

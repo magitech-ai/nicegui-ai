@@ -124,8 +124,17 @@ def test_session_panel_and_sidebar_toggles_update_state_and_visibility() -> None
         app.toggle_sidebar()
         assert app.state.sidebar_collapsed is True
         assert app.session_drawer.collapsed is True
+        # Collapse mounts the rail with the settle fade, not an instant swap.
+        assert any(
+            "mp-drawer-rail-in" in child.classes
+            for child in app.session_drawer.default_slot.children
+        )
         app.toggle_sidebar()
         assert app.state.sidebar_collapsed is False
+        assert any(
+            "mp-drawer-wide-in" in child.classes
+            for child in app.session_drawer.default_slot.children
+        )
 
         assert app.state.inspector_open is False
         app.toggle_inspector()
