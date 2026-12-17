@@ -156,6 +156,19 @@ html, body {
   border-color: var(--mg-surface-seam) !important;
 }
 
+/* Sidebar collapse/expand: the freshly mounted rail/wide content fades in
+   alongside the drawer's width transition. Not the full DSH staged swap
+   (which freezes the wide content at its expanded width until settle). */
+.mp-drawer-rail-in { animation: mp-drawer-fade-in 150ms ease-out; }
+.mp-drawer-wide-in { animation: mp-drawer-fade-in 150ms ease-out; }
+@keyframes mp-drawer-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-drawer-rail-in, .mp-drawer-wide-in { animation: none; }
+}
+
 .mth-elevated,
 .mth-surface-card {
   background-color: var(--mg-surface-elevated) !important;

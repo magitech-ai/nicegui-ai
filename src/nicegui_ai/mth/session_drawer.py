@@ -1088,10 +1088,25 @@ class MthSessionDrawer(ui.element):
         self._build_ui()
 
     def toggle(self) -> None:
-        """Toggle between expanded drawer and collapsed 56px rail."""
+        """Toggle between expanded drawer and collapsed 56px rail.
+
+        The new content is mounted with a short fade so the swap does not
+        pop in abruptly; it starts alongside the width transition from
+        ``_update_classes``. Every toggle rebuilds from scratch, so the
+        latest state wins and no stale fade classes accumulate.
+
+        DSH's fuller staged swap (freeze the wide content at its expanded
+        width while the track slides, then unmount at the settle) is not
+        reproduced here — see ``docs/sidebar-parity.md`` in magiplace.
+        """
         self.collapsed = not self.collapsed
         self._update_classes()
         self._build_ui()
+        for child in self.default_slot.children:
+            if self.collapsed:
+                child.classes(add="mp-drawer-rail-in")
+            else:
+                child.classes(add="mp-drawer-wide-in")
         if self.on_toggle_collapsed:
             self.on_toggle_collapsed(self.collapsed)
 
