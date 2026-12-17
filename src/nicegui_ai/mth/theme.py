@@ -156,9 +156,9 @@ html, body {
   border-color: var(--mg-surface-seam) !important;
 }
 
-/* Sidebar collapse/expand: the new content fades in as the width track
-   settles. The wide content itself stays at its natural width while the
-   track clips it, so nothing reflows mid-slide (DSH staged swap). */
+/* Sidebar collapse/expand: the freshly mounted rail/wide content fades in
+   alongside the drawer's width transition. Not the full DSH staged swap
+   (which freezes the wide content at its expanded width until settle). */
 .mp-drawer-rail-in { animation: mp-drawer-fade-in 150ms ease-out; }
 .mp-drawer-wide-in { animation: mp-drawer-fade-in 150ms ease-out; }
 @keyframes mp-drawer-fade-in {

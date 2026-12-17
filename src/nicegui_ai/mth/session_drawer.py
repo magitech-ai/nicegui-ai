@@ -1090,10 +1090,14 @@ class MthSessionDrawer(ui.element):
     def toggle(self) -> None:
         """Toggle between expanded drawer and collapsed 56px rail.
 
-        DSH stages the collapse: the wide content keeps its expanded width and
-        fades out while the column track slides, then the rail mounts at the
-        settle with a single fade. Rapid re-toggles cancel the pending settle
-        so the latest state always wins.
+        The new content is mounted with a short fade so the swap does not
+        pop in abruptly; it starts alongside the width transition from
+        ``_update_classes``. Every toggle rebuilds from scratch, so the
+        latest state wins and no stale fade classes accumulate.
+
+        DSH's fuller staged swap (freeze the wide content at its expanded
+        width while the track slides, then unmount at the settle) is not
+        reproduced here — see ``docs/sidebar-parity.md`` in magiplace.
         """
         self.collapsed = not self.collapsed
         self._update_classes()
