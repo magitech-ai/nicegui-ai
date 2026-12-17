@@ -1457,7 +1457,9 @@ class MthInspectorDrawer(ui.element):
             item.props(remove="disable")
             if not enabled_tabs.get(tab_id, False):
                 item.props("disable")
-            label = self.tabs_menu_labels[tab_id]
+            label = getattr(self, "tabs_menu_labels", {}).get(tab_id)
+            if label is None:
+                continue
             shown = ("✓ " if tab_id == self.active_tab else "") + label
             section = next(iter(item.descendants()), None)
             if section is not None and hasattr(section, "set_text"):
@@ -1467,6 +1469,8 @@ class MthInspectorDrawer(ui.element):
         """Display diff and switch to diff tab."""
         self.active_diff = diff_item
         self.diff_btn.set_text(Path(diff_item.file_path).name or "Diff")
+        if hasattr(self, "tabs_menu_labels"):
+            self.tabs_menu_labels["diff"] = self.diff_btn.text or "Start"
         self.diff_view.update_diff(diff_item)
         self.set_tab("diff")
 
@@ -1474,6 +1478,8 @@ class MthInspectorDrawer(ui.element):
         """Show a bounded host-provided binary preview in the diff tab."""
         self.diff_view.set_binary_preview(file_path, mime, data_url)
         self.diff_btn.set_text(Path(file_path).name or "Preview")
+        if hasattr(self, "tabs_menu_labels"):
+            self.tabs_menu_labels["diff"] = self.diff_btn.text or "Start"
         self.set_tab("diff")
 
     def show_file_text(self, file_path: str, text: str, *, eof: bool = True) -> None:
