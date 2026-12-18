@@ -57,7 +57,7 @@ def test_dollar_token_opens_skill_popover() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$adr")
-        composer._handle_input_change(SimpleNamespace(args="$adr"))
+        composer._handle_input_change(None)
         assert composer._skill_popover_open()
         assert "$adr-cli" in _texts(composer.skill_popover)
         assert "$secret-one" not in _texts(composer.skill_popover)
@@ -67,7 +67,9 @@ def test_dollar_token_mid_message_opens_skill_popover() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("write $tdd tests")
-        composer._handle_input_change(SimpleNamespace(args="write $tdd"))
+        composer._handle_input_change(
+            SimpleNamespace(args={"offset": len("write $tdd"), "afterChip": False})
+        )
         assert composer._skill_popover_open()
 
 
@@ -75,7 +77,7 @@ def test_second_dollar_tag_opens_fresh_popover() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$adr-cli write $a")
-        composer._handle_input_change(SimpleNamespace(args="$adr-cli write $a"))
+        composer._handle_input_change(None)
         assert composer._skill_popover_open()
         assert composer._skill_query == "a"
         names = [row["name"] for row in composer._skill_rows]
@@ -86,7 +88,7 @@ def test_non_activatable_skills_are_not_offered() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$")
-        composer._handle_input_change(SimpleNamespace(args="$"))
+        composer._handle_input_change(None)
         texts = _texts(composer.skill_popover)
         assert "$hidden-one" not in texts
         assert "$CamelCase" not in texts
@@ -97,7 +99,7 @@ def test_tab_activates_skill_selection() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$adr")
-        composer._handle_input_change(SimpleNamespace(args="$adr"))
+        composer._handle_input_change(None)
         composer._ref_tab(None)
         assert composer.input.value == "$adr-cli "
 
@@ -106,7 +108,7 @@ def test_arrow_keys_route_to_skill_popover() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$a")
-        composer._handle_input_change(SimpleNamespace(args="$a"))
+        composer._handle_input_change(None)
         composer._move_popover_selection(1)
         assert composer._skill_selected == 1
 
@@ -116,7 +118,7 @@ def test_non_skill_dollars_do_not_open_popover() -> None:
         composer = _composer()
         for text in ("$5", "$HOME", "${HOME}", "cost is $5 today"):
             composer.input.set_value(text)
-            composer._handle_input_change(SimpleNamespace(args=text))
+            composer._handle_input_change(None)
             assert not composer._skill_popover_open(), text
 
 
@@ -142,7 +144,7 @@ def test_enter_activates_selected_skill() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$a")
-        composer._handle_input_change(SimpleNamespace(args="$a"))
+        composer._handle_input_change(None)
         index = next(
             i for i, row in enumerate(composer._skill_rows) if row["name"] == "adr-cli"
         )
@@ -164,7 +166,7 @@ def test_skill_selection_moves_and_clamps() -> None:
     with ui.column():
         composer = _composer()
         composer.input.set_value("$a")
-        composer._handle_input_change(SimpleNamespace(args="$a"))
+        composer._handle_input_change(None)
         composer._skill_move_selection(-1)
         assert composer._skill_selected == 0
         composer._skill_move_selection(99)

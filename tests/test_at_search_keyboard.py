@@ -126,7 +126,7 @@ async def at_gui() -> AsyncIterator[tuple[User, MthComposer]]:
 async def _type(composer: MthComposer, user: User, text: str) -> None:
     with user:
         composer.input.set_value(text)
-        composer._handle_input_change(SimpleNamespace(args=text))
+        composer._handle_input_change(None)
     await _flush()
 
 

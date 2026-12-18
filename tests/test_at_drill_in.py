@@ -18,6 +18,7 @@ from nicegui import app, ui
 from nicegui.testing import User
 
 from nicegui_ai.mth.composer import MthComposer
+from nicegui_ai.mth.draft_editor import DraftEditor
 
 app.config.add_run_config(
     reload=False,
@@ -265,7 +266,8 @@ async def test_generation_guard_skips_stale_render(at_gui: Any) -> None:
 async def test_closed_quote_token_deactivates_popover(at_gui: Any) -> None:
     user, composer = at_gui
     with user:
-        composer._handle_input_change(type("E", (), {"args": '@"src" done'})())
+        composer.input.set_value('@"src" done')
+        composer._handle_input_change(None)
     assert not composer._ref_cache
     assert not composer._ref_drilled
 
@@ -284,7 +286,9 @@ async def test_quoted_drill_keeps_quote(at_gui: Any) -> None:
 
 async def test_chevron_and_crumb_clicks_drive_drill(at_gui: Any) -> None:
     user, composer = at_gui
-    user.find(ui.textarea).type("@")
+    user.find(DraftEditor).trigger("update:modelValue", "@").trigger(
+        "edited", {"offset": 1, "afterChip": False}
+    )
     await _flush()
     assert "src/" in _all_text(user)
     user.find(marker="ref-drill").click()
@@ -338,7 +342,8 @@ def test_parse_and_span_helpers() -> None:
         assert span("say @src/ma") == (4, False)
         assert span('say @"my file') == (4, True)
         assert span('say @"src" done') is None
-        assert span('say @"src" ') == (4, True)
+        assert span('say @"src"') == (4, True)
+        assert span('say @"src" ') is None  # A settled chip ends the query.
         assert span("two words") is None
 
 

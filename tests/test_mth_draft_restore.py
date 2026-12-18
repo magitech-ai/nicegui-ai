@@ -7,8 +7,6 @@ Programmatic `set_text` (host restore) does not notify.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from nicegui import ui
 
@@ -17,7 +15,7 @@ from nicegui_ai.mth import MthApp, MthComposer
 
 def _typed(composer: MthComposer, text: str) -> None:
     composer.input.set_value(text)
-    composer._handle_input_change(SimpleNamespace(args=text))
+    composer._handle_input_change(None)
 
 
 def test_typing_notifies_draft_change() -> None:

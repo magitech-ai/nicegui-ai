@@ -10,3 +10,6 @@ wheels/
 .venv
 .coverage
 coverage.xml
+
+# Composer build dependencies
+editor/node_modules/

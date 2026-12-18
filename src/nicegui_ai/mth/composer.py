@@ -12,6 +12,7 @@ from nicegui import ui
 
 from .command_picker import DEFAULT_COMMANDS
 from .context_meter import MthContextMeter
+from .draft_editor import DraftEditor
 from .live_search import bind_live_search
 from .state import (
     MthAttachment,
@@ -372,6 +373,34 @@ def _synthesized_descriptors(tokens: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+def _suggestion(index: int, selected: int) -> ui.row:
+    row = (
+        ui.row()
+        .classes(
+            "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
+        )
+        .props('role="option"')
+    )
+    row.props["aria-selected"] = str(index == selected).lower()
+    if index == selected:
+        row.classes("mth-row-selected")
+    return row
+
+
+def _highlight(menu: ui.card, index: int) -> None:
+    """Preserve pointer targets between mouseenter and click."""
+    options = (row for row in menu if row.props.get("role") == "option")
+    for position, row in enumerate(options):
+        active = position == index
+        if active == ("mth-row-selected" in row.classes):
+            continue
+        row.props["aria-selected"] = str(active).lower()
+        if active:
+            row.classes("mth-row-selected")
+        else:
+            row.classes(remove="mth-row-selected")
+
+
 class MthComposer(ui.column):
     """Streamlined DSH-parity Composer dock with single-row controls and inline popovers."""
 
@@ -478,7 +507,7 @@ class MthComposer(ui.column):
         self._skill_query: str = ""
 
         self.classes(
-            "w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
+            "mth-composer w-full max-w-[840px] mx-auto flex flex-col items-center gap-1.5 px-4 pb-2 relative"
         )
         self._build_ui(placeholder, metrics)
 
@@ -491,20 +520,32 @@ class MthComposer(ui.column):
             self.takeover_slot = ui.column().classes("w-full gap-1 empty:hidden")
 
             # Floating `/` popover (Commands only; skills use `$`)
-            self.slash_popover = ui.card().classes(
-                "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+            self.slash_popover = (
+                ui.card()
+                .props("data-draft-menu role=listbox")
+                .classes(
+                    "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+                )
             )
             self._render_slash_popover()
 
             # Floating `$` skill popover (host skill catalog)
-            self.skill_popover = ui.card().classes(
-                "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+            self.skill_popover = (
+                ui.card()
+                .props("data-draft-menu role=listbox")
+                .classes(
+                    "w-full max-w-[460px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+                )
             )
             self._render_skill_popover()
 
             # Floating `@` reference popover (Workspace files / Sessions)
-            self.ref_popover = ui.card().classes(
-                "w-full max-w-[420px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+            self.ref_popover = (
+                ui.card()
+                .props("data-draft-menu role=listbox")
+                .classes(
+                    "w-full max-w-[420px] self-start mth-elevated rounded-2xl p-2 hidden z-30"
+                )
             )
             self._render_ref_popover()
 
@@ -518,29 +559,15 @@ class MthComposer(ui.column):
                 )
                 self._render_attachments()
 
-                with ui.column().classes("w-full gap-1"):
-                    self.input = (
-                        ui.textarea(placeholder=placeholder)
-                        .props("autogrow borderless dense")
-                        .classes(
-                            "w-full text-sm mth-ink-primary min-h-[44px] max-h-[280px] leading-relaxed resize-none"
-                        )
-                        .on("input", self._handle_input_change)
-                        .on("update:model-value", self._handle_input_change)
-                        .on("keydown.enter", self._handle_keydown)
-                        .on("keydown.down", lambda e: self._move_popover_selection(1))
-                        .on("keydown.up", lambda e: self._move_popover_selection(-1))
-                        .on("keydown.tab.prevent", self._ref_tab)
-                    )
-                    self.hint_label = ui.label("").classes(
-                        "text-[11px] mth-font-mono mth-ink-muted italic hidden px-1"
-                    )
-
-                # Legacy chip container kept in DOM for filtered command feedback
-                self.slash_container = ui.row().classes(
-                    "w-full items-center gap-1.5 hidden pb-1 flex-wrap"
-                )
-                self._render_slash_container()
+                self.input = DraftEditor(placeholder)
+                self.input.on("edited", self._handle_input_change)
+                self.input.on("moved", self._move_caret)
+                self.input.on("enter", self._handle_keydown)
+                self.input.on("next", lambda: self._move_popover_selection(1))
+                self.input.on("previous", lambda: self._move_popover_selection(-1))
+                self.input.on("complete", self._ref_tab)
+                self.input.on("dismiss", self._dismiss_suggestions)
+                self._sync_command_hints()
 
                 # Single-row Flex-Nowrap Control Row (DSH parity: 2 left, 2 right)
                 with ui.row().classes(
@@ -949,13 +976,6 @@ class MthComposer(ui.column):
         if self._slash_selected >= len(rows):
             self._slash_selected = max(0, len(rows) - 1)
 
-        def _row_classes(index: int) -> str:
-            selected = " mth-row-selected" if index == self._slash_selected else ""
-            return (
-                "w-full items-center justify-between px-2.5 py-1.5 rounded-xl "
-                "mth-row-hover cursor-pointer text-xs" + selected
-            )
-
         with self.slash_popover:
             if matching_commands:
                 ui.label("Commands").classes(
@@ -964,8 +984,8 @@ class MthComposer(ui.column):
                 for offset, token in enumerate(matching_commands):
                     desc = str(rows[offset]["description"])
                     with (
-                        ui.row()
-                        .classes(_row_classes(offset))
+                        _suggestion(offset, self._slash_selected)
+                        .classes("justify-between")
                         .on(
                             "click",
                             lambda _, t=token: self._select_slash_command(t),
@@ -991,7 +1011,7 @@ class MthComposer(ui.column):
         if index == self._slash_selected or not self._slash_rows:
             return
         self._slash_selected = index
-        self._render_slash_popover(self._slash_query)
+        _highlight(self.slash_popover, index)
 
     def _slash_move_selection(self, delta: int) -> None:
         if not self._slash_popover_open() or not self._slash_rows:
@@ -1007,6 +1027,7 @@ class MthComposer(ui.column):
             self._skill_move_selection(delta)
         elif self._slash_popover_open():
             self._slash_move_selection(delta)
+        self.input.run_method("revealSelection")
 
     def _activate_slash_selection(self) -> bool:
         if not self._slash_rows:
@@ -1021,31 +1042,17 @@ class MthComposer(ui.column):
             self._skill_selected = 0
         self._skill_query = query
         needle = query.strip().lstrip("$").lower()
-        named_skills = [
-            skill
-            for skill in _rank_fuzzy(
-                self.skill_catalog,
-                needle,
-                key=lambda skill: [str(skill.get("name", "")).lower()],
-            )
-            # Only skills a $tag can actually activate: user-invocable with a
-            # name in the tag charset. Other rows would insert dead tags.
-            if skill.get("userInvocable", True)
-            and self._active_skill_span("$" + str(skill.get("name", ""))) == 0
-        ]
+        named_skills = _rank_fuzzy(
+            self.skill_catalog,
+            needle,
+            key=lambda skill: [str(skill["name"]).lower()],
+        )
         self._skill_rows = [
             {"kind": "skill", "name": str(skill.get("name", ""))}
             for skill in named_skills
         ]
         if self._skill_selected >= len(self._skill_rows):
             self._skill_selected = max(0, len(self._skill_rows) - 1)
-
-        def _row_classes(index: int) -> str:
-            selected = " mth-row-selected" if index == self._skill_selected else ""
-            return (
-                "w-full items-center justify-between px-2.5 py-1.5 rounded-xl "
-                "mth-row-hover cursor-pointer text-xs" + selected
-            )
 
         with self.skill_popover:
             if named_skills:
@@ -1058,8 +1065,8 @@ class MthComposer(ui.column):
                     if not skill.get("modelInvocable", True):
                         desc = f"user-only \u00b7 {desc}" if desc else "user-only"
                     with (
-                        ui.row()
-                        .classes(_row_classes(offset))
+                        _suggestion(offset, self._skill_selected)
+                        .classes("justify-between")
                         .on(
                             "click",
                             lambda _, n=name: self._insert_skill(n),
@@ -1085,7 +1092,7 @@ class MthComposer(ui.column):
         if index == self._skill_selected or not self._skill_rows:
             return
         self._skill_selected = index
-        self._render_skill_popover(self._skill_query)
+        _highlight(self.skill_popover, index)
 
     def _skill_move_selection(self, delta: int) -> None:
         if not self._skill_popover_open() or not self._skill_rows:
@@ -1177,14 +1184,9 @@ class MthComposer(ui.column):
                     self._render_ref_entry(row["entry"], str(row["dir_rel"]), index)
 
     def _render_ref_session_row(self, sess: str, index: int) -> None:
-        selected = " mth-row-selected" if index == self._ref_selected else ""
         with (
-            ui.row()
-            .classes(
-                "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover cursor-pointer text-xs"
-                + selected
-            )
-            .on("click", lambda _, s=sess: self._insert_reference(s))
+            _suggestion(index, self._ref_selected)
+            .on("click", lambda _, s=sess: self._insert_reference(s, kind="session"))
             .on("mouseenter", lambda _, i=index: self._ref_select(i))
         ):
             ui.icon("chat_bubble_outline", size="14px").classes("mth-ink-muted")
@@ -1244,14 +1246,8 @@ class MthComposer(ui.column):
         base_name = raw_name.rsplit("/", 1)[-1]
         label = base_name + ("/" if is_dir else "")
         rel = str(entry.get("rel", "") or raw_name)
-        selected = " mth-row-selected" if index == self._ref_selected else ""
-        with (
-            ui.row()
-            .classes(
-                "w-full items-center gap-2 px-2.5 py-1.5 rounded-xl mth-row-hover text-xs"
-                + selected
-            )
-            .on("mouseenter", lambda _, i=index: self._ref_select(i))
+        with _suggestion(index, self._ref_selected).on(
+            "mouseenter", lambda _, i=index: self._ref_select(i)
         ):
             ui.icon("folder" if is_dir else "description", size="14px").classes(
                 "mth-ink-muted"
@@ -1312,30 +1308,28 @@ class MthComposer(ui.column):
             return None
         tail = val[at_idx + 1 :]
         if not tail.startswith('"'):
-            return None if " " in tail else (at_idx, False)
+            return None if any(c.isspace() for c in tail) else (at_idx, False)
         closing = tail.find('"', 1)
-        if closing != -1 and tail[closing + 1 :].strip():
+        if closing != -1 and tail[closing + 1 :]:
             return None
         return at_idx, True
 
-    def _replace_ref_token(self, replacement: str) -> bool:
-        """Swap the active @ token for replacement text; False when none."""
-        val = self.input.value or ""
-        span = self._active_ref_span(val)
+    def _replace_ref_token(self, replacement: str, kind: str = "file") -> bool:
+        span = self._active_ref_span(self.input.prefix)
         if span is None:
             return False
-        prefix = val[: span[0]].rstrip()
-        self.input.set_value(f"{prefix} {replacement}".lstrip())
+        self.input.complete(span[0], replacement, kind)
+        self._notify_draft_change()
         return True
 
     def _drill_ref_to(self, dir_rel: str) -> None:
         """Descend into dir_rel ("" = workspace root), keeping the menu open."""
-        span = self._active_ref_span(self.input.value or "")
+        span = self._active_ref_span(self.input.prefix)
         quoted = span[1] if span is not None else False
         mention = f"@{'"' if quoted else ''}{dir_rel}/" if dir_rel else "@"
         if quoted and not dir_rel:
             mention = '@"'
-        if not self._replace_ref_token(mention):
+        if not self._replace_ref_token(mention, "drill"):
             return
         self._ref_drilled = bool(dir_rel)
         if dir_rel:
@@ -1353,10 +1347,10 @@ class MthComposer(ui.column):
         path = str(entry.get("path", "") or name)
         if str(entry.get("type", "file")) == "directory":
             path = f"{path.rstrip('/')}/"
-        span = self._active_ref_span(self.input.value or "")
+        span = self._active_ref_span(self.input.prefix)
         was_quoted = span[1] if span is not None else False
         mention = f'@"{path}"' if was_quoted or " " in path else f"@{path}"
-        if self._replace_ref_token(f"{mention} "):
+        if self._replace_ref_token(mention):
             self._reset_ref_state()
             self.ref_popover.classes(add="hidden")
 
@@ -1377,7 +1371,7 @@ class MthComposer(ui.column):
         if index == self._ref_selected or not self._ref_rows:
             return
         self._ref_selected = index
-        self._render_ref_popover(self._ref_query)
+        _highlight(self.ref_popover, index)
 
     def _ref_move_selection(self, delta: int) -> None:
         if not self._ref_popover_open() or not self._ref_rows:
@@ -1391,7 +1385,7 @@ class MthComposer(ui.column):
             return False
         row = self._ref_rows[self._ref_selected]
         if row["kind"] == "session":
-            self._insert_reference(str(row["session"]))
+            self._insert_reference(str(row["session"]), kind="session")
         else:
             self._settle_ref_entry(row["entry"], str(row["dir_rel"]))
         return True
@@ -1530,26 +1524,24 @@ class MthComposer(ui.column):
         cleaned = name.strip().lstrip("$")
         if not cleaned:
             return
-        existing = self.input.value or ""
-        span = self._active_skill_span(existing)
-        if span is not None:
-            existing = existing[:span]
-        self.input.set_value(f"{existing.rstrip()} ${cleaned} ".lstrip())
-        self.skill_popover.classes(add="hidden")
+        prefix = self.input.prefix
+        start = None if self.input.after_chip else self._active_skill_span(prefix)
+        self.input.complete(
+            len(prefix) if start is None else start, f"${cleaned}", "skill"
+        )
+        self._dismiss_suggestions()
         self._notify_draft_change()
 
-    def _insert_reference(self, token: str) -> None:
-        cleaned = token.strip()
-        if not cleaned:
+    def _insert_reference(self, token: str, *, kind: str = "file") -> None:
+        name = token.strip().removeprefix("@")
+        if not name:
             return
-        if not cleaned.startswith("@"):
-            cleaned = f"@{cleaned}"
-        existing = self.input.value or ""
-        at_idx = existing.rfind("@")
-        if at_idx != -1 and " " not in existing[at_idx:]:
-            existing = existing[:at_idx]
-        self.input.set_value(f"{existing.rstrip()} {cleaned} ".lstrip())
-        self.ref_popover.classes(add="hidden")
+        mention = f'@"{name}"' if " " in name else f"@{name}"
+        prefix = self.input.prefix
+        span = self._active_ref_span(prefix)
+        self.input.complete(len(prefix) if span is None else span[0], mention, kind)
+        self._dismiss_suggestions()
+        self._notify_draft_change()
 
     def set_autocomplete_sources(
         self, files: list[str] | None = None, sessions: list[str] | None = None
@@ -1557,19 +1549,30 @@ class MthComposer(ui.column):
         """Update `$`, `/` and `@` popover suggestions dynamically."""
         if files is not None:
             self.available_files = list(files)
+            self.input.props["files"] = self.available_files
         if sessions is not None:
             self.available_sessions = list(sessions)
+            self.input.props["sessions"] = self.available_sessions
         self._render_ref_popover()
 
     def set_skill_catalog(self, skills: list[dict[str, Any]]) -> None:
         """Update the `$` skill popover catalog (host skills/list rows)."""
-        self.skill_catalog = list(skills or [])
+        # Both the picker and restored chips can only reference skills the
+        # user may actually invoke.
+        self.skill_catalog = [
+            item
+            for item in skills
+            if item.get("userInvocable", True)
+            and item.get("name")
+            and self._active_skill_span("$" + str(item["name"])) == 0
+        ]
+        self.input.props["skills"] = [row["name"] for row in self.skill_catalog]
 
     def set_command_descriptors(self, descriptors: list[dict[str, Any]]) -> None:
         """Adopt host command descriptors (commands/list rows).
 
-        Each row carries name/description/presentation. The `/` popover,
-        chip row, and help dialog render from this list; dispatch follows
+        Each row carries name/description/presentation and optional input.
+        The popover, chips and help dialog share this list. Dispatch follows
         presentation (headless passes through, interactive presents or
         invokes via ``on_command_invoke``).
         """
@@ -1583,6 +1586,7 @@ class MthComposer(ui.column):
                     "name": name,
                     "description": str(row.get("description", "") or "Run command"),
                     "presentation": str(row.get("presentation", "") or "headless"),
+                    "input": row.get("input"),
                 }
             )
         # /model and /help are client-owned presentation (the model picker
@@ -1603,18 +1607,19 @@ class MthComposer(ui.column):
         if rows:
             self.command_descriptors = rows
             self.slash_commands = [f"/{row['name']}" for row in rows]
-            self._render_slash_container()
+            self._sync_command_hints()
 
-    def _render_slash_container(self) -> None:
-        self.slash_container.clear()
-        with self.slash_container:
-            for cmd in self.slash_commands:
-                ui.button(
-                    cmd,
-                    on_click=lambda _, c=cmd: self._select_slash_command(c),
-                ).props("dense flat no-caps size=xs").classes(
-                    "mth-font-mono text-[11px] mth-ink-accent mth-recessed rounded-lg px-2"
-                )
+    def _sync_command_hints(self) -> None:
+        hints = {}
+        for row in self.command_descriptors:
+            spec = row.get("input")
+            if (
+                isinstance(spec, dict)
+                and isinstance(hint := spec.get("hint"), str)
+                and hint.strip()
+            ):
+                hints["/" + row["name"]] = hint
+        self.input.props["hints"] = hints
 
     def _descriptor_for(self, token: str) -> dict[str, Any] | None:
         name = token.lstrip("/").lower()
@@ -1631,8 +1636,8 @@ class MthComposer(ui.column):
         return True
 
     def set_placeholder(self, text: str) -> None:
-        """Update textarea placeholder text dynamically."""
-        self.input.props(f"placeholder={text!r}")
+        """Update the empty editor prompt."""
+        self.input.props["placeholder"] = text
 
     def set_voice_available(self, stt_available: bool) -> None:
         """Show or hide the offline STT mic button based on host capability."""
@@ -2081,49 +2086,37 @@ class MthComposer(ui.column):
             self.skill_popover.classes(add="hidden")
 
     def _handle_input_change(self, e: Any) -> None:
-        args = getattr(e, "args", None)
-        val = args if isinstance(args, str) else (self.input.value or "")
-        if val.startswith("/"):
-            cmd_prefix = val.split()[0]
-            self._render_slash_popover(cmd_prefix)
-            self.slash_popover.classes(remove="hidden")
-            self.slash_container.classes(add="hidden")
-            self.skill_popover.classes(add="hidden")
-            self.ref_popover.classes(add="hidden")
-            self._reset_ref_state()
-            if val.startswith("/plan"):
-                self.hint_label.text = "[outline steps before tool execution]"
-                self.hint_label.classes(remove="hidden")
-            elif val.startswith("/goal"):
-                self.hint_label.text = "[autonomous objective]"
-                self.hint_label.classes(remove="hidden")
-            else:
-                self.hint_label.classes(add="hidden")
-        else:
-            skill_idx = self._active_skill_span(val)
-            span = self._active_ref_span(val)
-            if skill_idx is not None:
-                self._render_skill_popover(val[skill_idx + 1 :])
-                self.skill_popover.classes(remove="hidden")
-                self.slash_popover.classes(add="hidden")
-                self.slash_container.classes(add="hidden")
-                self.ref_popover.classes(add="hidden")
-                self.hint_label.classes(add="hidden")
-            elif span is not None:
-                self._render_ref_popover(val[span[0] + 1 :])
-                self.ref_popover.classes(remove="hidden")
-                self.skill_popover.classes(add="hidden")
-                self.slash_popover.classes(add="hidden")
-                self.slash_container.classes(add="hidden")
-                self.hint_label.classes(add="hidden")
-            else:
-                self._reset_ref_state()
-                self.slash_popover.classes(add="hidden")
-                self.skill_popover.classes(add="hidden")
-                self.ref_popover.classes(add="hidden")
-                self.slash_container.classes(add="hidden")
-                self.hint_label.classes(add="hidden")
+        self._move_caret(e)
         self._notify_draft_change()
+
+    def _dismiss_suggestions(self) -> None:
+        self._reset_ref_state()
+        for menu in (self.slash_popover, self.skill_popover, self.ref_popover):
+            menu.classes(add="hidden")
+
+    def _move_caret(self, e: Any) -> None:
+        """Filter on the caret prefix, including while editing command arguments."""
+        self.input.caret = len(self.input.value) if e is None else e.args["offset"]
+        self.input.after_chip = e is not None and e.args["afterChip"]
+        if self.input.caret is None or self.input.after_chip:
+            self._dismiss_suggestions()
+            return
+        prefix = self.input.prefix
+        skill = self._active_skill_span(prefix)
+        ref = self._active_ref_span(prefix)
+        if ref is not None:
+            self._render_ref_popover(prefix[ref[0] + 1 :])
+            self.ref_popover.classes(remove="hidden")
+            self.skill_popover.classes(add="hidden")
+            self.slash_popover.classes(add="hidden")
+            return
+        self._dismiss_suggestions()
+        if skill is not None:
+            self._render_skill_popover(prefix[skill + 1 :])
+            self.skill_popover.classes(remove="hidden")
+        elif prefix.startswith("/") and not any(c.isspace() for c in prefix):
+            self._render_slash_popover(prefix)
+            self.slash_popover.classes(remove="hidden")
 
     def _open_help_dialog(self) -> None:
         """Show every advertised slash command with its real local action."""
@@ -2223,9 +2216,17 @@ class MthComposer(ui.column):
         return True
 
     def _select_slash_command(self, cmd: str) -> None:
-        self.slash_popover.classes(add="hidden")
-        self.skill_popover.classes(add="hidden")
-        self.slash_container.classes(add="hidden")
+        self._dismiss_suggestions()
+        if cmd in self.input.props["hints"]:
+            # The toolbar also opens this menu on an existing draft.
+            # Replace only a leading command and keep its arguments.
+            text = self.input.value
+            self.input.caret = (
+                len(text.split(maxsplit=1)[0]) if text.startswith("/") else 0
+            )
+            self.input.complete(0, cmd, "command")
+            self._notify_draft_change()
+            return
         if self._present_slash_command(cmd):
             return
         descriptor = self._descriptor_for(cmd)
@@ -2258,8 +2259,9 @@ class MthComposer(ui.column):
             self.submit()
 
     def set_text(self, text: str) -> None:
-        """Set the input value."""
-        self.input.set_value(text)
+        """Restore a draft without carrying over suggestions or undo state."""
+        self._dismiss_suggestions()
+        self.input.restore(text)
 
     def get_text(self) -> str:
         """Return the current input value stripped of trailing whitespace."""
@@ -2305,11 +2307,7 @@ class MthComposer(ui.column):
         text = self.get_text()
         if not text and not self.attachments:
             return
-        self.slash_popover.classes(add="hidden")
-        self.skill_popover.classes(add="hidden")
-        self.ref_popover.classes(add="hidden")
-        self.slash_container.classes(add="hidden")
-        self.hint_label.classes(add="hidden")
+        self._dismiss_suggestions()
         if self._dispatch_slash_command(text):
             return
         submitted_attachments = list(self.attachments)
