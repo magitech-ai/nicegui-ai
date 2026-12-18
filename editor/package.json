@@ -1,0 +1,16 @@
+{
+  "name": "nicegui-ai-draft-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild lexical.js --bundle --format=esm --target=es2022 --minify --legal-comments=eof --outfile=../src/nicegui_ai/mth/lexical/index.js && cp node_modules/lexical/LICENSE ../src/nicegui_ai/mth/lexical/LICENSE"
+  },
+  "dependencies": {
+    "@lexical/history": "0.49.0",
+    "@lexical/plain-text": "0.49.0",
+    "lexical": "0.49.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

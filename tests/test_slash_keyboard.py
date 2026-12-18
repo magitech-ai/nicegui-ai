@@ -22,7 +22,7 @@ def _composer() -> MthComposer:
     # A populated skill catalog must not leak skills into the `/` popover.
     composer.set_skill_catalog(CATALOG)
     composer.input.set_value("/a")
-    composer._handle_input_change(SimpleNamespace(args="/a"))
+    composer._handle_input_change(None)
     return composer
 
 

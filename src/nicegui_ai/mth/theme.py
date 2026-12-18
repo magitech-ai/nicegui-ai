@@ -199,6 +199,58 @@ html, body {
   box-shadow: var(--mg-elevation-panel);
 }
 
+.mth-composer [data-draft-menu] { max-height: 35dvh; overflow-y: auto; }
+.mth-draft-editor {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 280px;
+  padding: 4px 6px;
+  color: var(--mg-ink-primary);
+  font: inherit;
+  font-size: var(--mg-font-size-text);
+  line-height: 24px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  outline: none;
+  cursor: text;
+}
+.mth-composer-box .mth-draft-editor:focus-visible { outline: none; }
+.mth-draft-editor p { margin: 0; }
+.mth-draft-editor[data-empty]::before,
+.mth-draft-editor p[data-hint]::after {
+  color: var(--mg-ink-muted);
+  pointer-events: none;
+  user-select: none;
+}
+.mth-draft-editor[data-empty]::before {
+  position: absolute;
+  inset: 4px 6px auto;
+  content: attr(data-placeholder);
+}
+.mth-draft-editor p[data-hint]::after { content: attr(data-hint); }
+.mth-draft-editor [data-composer-chip] {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  vertical-align: bottom;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--mg-accent-primary);
+  padding-inline: 4px;
+  border-radius: var(--mg-radius-sm);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.mth-draft-editor [data-composer-chip]:is(:hover, [data-selected]) {
+  background: color-mix(in srgb, currentColor 15%, transparent);
+}
+.mth-composer-box:focus-within {
+  border-color: color-mix(in srgb, var(--mg-accent-primary) 45%, var(--mg-surface-seam)) !important;
+}
+
 .mth-btn-neutral {
   background-color: var(--mg-surface-recessed) !important;
   color: var(--mg-ink-primary) !important;

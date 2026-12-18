@@ -311,13 +311,17 @@ def test_mth_composer_interaction():
     assert composer.matches_slash_command("/p") == ["/profile", "/plan"]
 
     # Input change and ghost hints
+    composer.set_command_descriptors(
+        [{"name": "plan", "input": {"hint": "<on|off>"}, "presentation": "interactive"}]
+    )
     composer.input.set_value("/plan ")
     composer._handle_input_change(None)
-    assert not composer.hint_label.classes.count("hidden")
+    assert composer.input.props["hints"]["/plan"] == "<on|off>"
+    assert not composer._slash_popover_open()
 
     composer.input.set_value("normal prompt")
     composer._handle_input_change(None)
-    assert "hidden" in composer.hint_label.classes
+    assert not composer._slash_popover_open()
 
     # Permission preset selection
     composer._set_permission("workspace-write")

@@ -22,9 +22,29 @@ jobs:
         uv run mypy src/
       test-commands: "uv run pytest"
 
+  composer:
+    name: Lexical composer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: astral-sh/setup-uv@v7
+      - name: Rebuild and verify the offline editor
+        working-directory: editor
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          git diff --exit-code -- ../src/nicegui_ai/mth/lexical
+      - name: Exercise editing and submission in Chromium
+        run: |
+          uv run --locked --with playwright playwright install --with-deps chromium
+          uv run --locked --with playwright python scripts/check_draft_editor.py
+
   tag:
     runs-on: ubuntu-latest
-    needs: [test]
+    needs: [test, composer]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
