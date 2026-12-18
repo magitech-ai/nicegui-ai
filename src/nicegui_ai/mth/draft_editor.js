@@ -77,7 +77,7 @@ export default {
   template: `<div role="textbox" :contenteditable="!disable" aria-multiline="true" :aria-disabled="!!disable"
     :aria-placeholder="placeholder" :data-placeholder="placeholder"
     spellcheck="true" @keydown.capture="key" @keydown="containKeys" @keyup="containKeys"
-    @blur="clearSelection" @pointerdown="clearSelection"/>`,
+    @focus="resumeDraft" @blur="clearSelection" @pointerdown="placeCaret"/>`,
   mounted() {
     const editor = createEditor({ namespace: 'MthDraft', nodes: [Chip], editable: !this.disable });
     this.editor = editor;
@@ -132,6 +132,17 @@ export default {
   },
   methods: {
     focus() { this.editor.focus(); },
+    placeCaret() {
+      this.resumeAtEnd = false;
+      this.clearSelection();
+    },
+    resumeDraft() {
+      // Tab and host focus resume a restored draft. A pointer chooses
+      // its own position, and later focus preserves the user's selection.
+      if (!this.resumeAtEnd) return;
+      this.resumeAtEnd = false;
+      this.editor.update(() => $getRoot().selectEnd(), {discrete: true, tag: 'host'});
+    },
     revealSelection() {
       this.$el.closest('.mth-composer')
         ?.querySelector('[data-draft-menu]:not(.hidden) [aria-selected="true"]')
@@ -196,6 +207,7 @@ export default {
       const edit = this.completion;
       this.seeded = !edit;
       const focused = this.$el === document.activeElement || !!edit;
+      this.resumeAtEnd = !focused && !!text;
       const tags = ['host'];
       if (edit) tags.push(HISTORY_PUSH_TAG);
       if (!focused) tags.push(SKIP_DOM_SELECTION_TAG);

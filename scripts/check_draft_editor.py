@@ -23,6 +23,7 @@ def demo() -> None:
     with ui.column().classes("w-full h-screen justify-end items-center"):
         sent = ui.label().classes("sent")
         draft = ui.label().classes("draft")
+        ui.button("Seed draft", on_click=lambda: composer.set_text("seeded"))
         composer = MthComposer(on_send=sent.set_text, on_draft_change=draft.set_text)
         composer.set_command_descriptors(
             [
@@ -44,7 +45,7 @@ def demo() -> None:
             "Restore",
             on_click=lambda: composer.set_text('See @"src/my file.py" and $review'),
         )
-        ui.button("Clear", on_click=lambda: composer.set_text(""))
+        ui.button("Focus draft", on_click=lambda: composer.input.run_method("focus"))
 
 
 def check(page: Page) -> None:
@@ -58,6 +59,21 @@ def check(page: Page) -> None:
             if (e.key === 'x' && !e.ctrlKey) window.leakedKeys.push(e.key);
         });
     }""")
+    seed = page.get_by_role("button", name="Seed draft")
+    for mode in ("tab", "pointer", "host"):
+        seed.click()
+        expect(editor).to_have_text("seeded")
+        expect(editor).not_to_be_focused()
+        if mode == "tab":
+            seed.press("Tab")
+        elif mode == "pointer":
+            editor.click(position={"x": 7, "y": 14})
+        else:
+            page.get_by_role("button", name="Focus draft").click()
+        expect(editor).to_be_focused()
+        page.keyboard.type("XY")
+        expected = "XYseeded" if mode == "pointer" else "seededXY"
+        expect(page.locator(".draft")).to_have_text(expected)
     editor.fill("$task")
     expect(menu.get_by_role("option")).to_have_count(20)
     for _ in range(10):

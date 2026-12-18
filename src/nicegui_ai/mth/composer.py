@@ -6,7 +6,7 @@ import asyncio
 import base64
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 from nicegui import ui
 
@@ -1314,7 +1314,9 @@ class MthComposer(ui.column):
             return None
         return at_idx, True
 
-    def _replace_ref_token(self, replacement: str, kind: str = "file") -> bool:
+    def _replace_ref_token(
+        self, replacement: str, kind: Literal["file", "drill"] = "file"
+    ) -> bool:
         span = self._active_ref_span(self.input.prefix)
         if span is None:
             return False
@@ -1532,7 +1534,9 @@ class MthComposer(ui.column):
         self._dismiss_suggestions()
         self._notify_draft_change()
 
-    def _insert_reference(self, token: str, *, kind: str = "file") -> None:
+    def _insert_reference(
+        self, token: str, *, kind: Literal["file", "session"] = "file"
+    ) -> None:
         name = token.strip().removeprefix("@")
         if not name:
             return
@@ -1658,26 +1662,18 @@ class MthComposer(ui.column):
         snippet = text.strip()
         if not snippet:
             return
-        existing = self.input.value or ""
-        if not existing:
-            self.input.set_value(snippet)
-        elif existing.endswith((" ", "\n")):
-            self.input.set_value(f"{existing}{snippet}")
-        else:
-            self.input.set_value(f"{existing} {snippet}")
+        existing = self.input.value
+        separator = " " if existing and not existing.endswith((" ", "\n")) else ""
+        self.set_text(f"{existing}{separator}{snippet}")
         self._notify_draft_change()
 
     def insert_quote_draft(self, quote_text: str) -> None:
         """Insert a formatted Markdown quote, blank-line separated from the draft."""
-        existing = self.input.value or ""
-        if not existing:
-            self.input.set_value(f"{quote_text}\n\n")
-        elif existing.endswith("\n\n"):
-            self.input.set_value(f"{existing}{quote_text}\n\n")
-        elif existing.endswith("\n"):
-            self.input.set_value(f"{existing}\n{quote_text}\n\n")
-        else:
-            self.input.set_value(f"{existing}\n\n{quote_text}\n\n")
+        existing = self.input.value
+        separator = ""
+        if existing and not existing.endswith("\n\n"):
+            separator = "\n" if existing.endswith("\n") else "\n\n"
+        self.set_text(f"{existing}{separator}{quote_text}\n\n")
         self._notify_draft_change()
 
     def set_recording(self, recording: bool) -> None:

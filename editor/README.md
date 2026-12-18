@@ -13,6 +13,14 @@ Use Tab or Enter to choose a suggestion, Shift+Enter for a line break, and
 Escape to dismiss suggestions. Backspace beside a command selects it first.
 A second Backspace removes it. Undo and redo stay within the current draft.
 
+## Completion events
+
+The host sends the token, start, caret and kind to the editor. Offsets count
+Unicode code points in the full plain text. The four chip kinds are
+`command`, `skill`, `file` and `session`. A `drill` completion keeps a
+directory path editable so the next Tab can descend another level. After
+a chip, the caret advances past one new or existing separator.
+
 ## Rebuild the browser dependency
 
 When changing Lexical versions, update the three packages together and
@@ -23,6 +31,6 @@ cd editor
 npm ci --ignore-scripts
 npm run build
 cd ..
-uv run --locked --with playwright playwright install chromium
+uv run --locked --with playwright playwright install --with-deps chromium
 uv run --locked --with playwright python scripts/check_draft_editor.py
 ```

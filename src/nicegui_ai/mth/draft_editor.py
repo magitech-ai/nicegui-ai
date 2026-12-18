@@ -1,9 +1,11 @@
 """Plain-text boundary between the host and the composer's Lexical document."""
 
-from typing import Any
+from typing import Any, Literal
 
 from nicegui.elements.mixins.disableable_element import DisableableElement
 from nicegui.elements.mixins.value_element import ValueElement
+
+type CompletionKind = Literal["command", "skill", "file", "session", "drill"]
 
 
 class DraftEditor(
@@ -46,7 +48,7 @@ class DraftEditor(
         else:
             self.set_value(text)
 
-    def complete(self, start: int, token: str, kind: str) -> None:
+    def complete(self, start: int, token: str, kind: CompletionKind) -> None:
         """Replace only the trigger at the caret and keep the rest of the draft."""
         prefix = self.prefix
         suffix = self.value[len(prefix) :]
@@ -56,6 +58,8 @@ class DraftEditor(
         # Tab on a directory keeps the path open for the next query.
         space = " " if kind != "drill" and not suffix[:1].isspace() else ""
         self.restore(before + token + space + suffix)
+        # Step past one separator whether we inserted it or reused the
+        # existing whitespace. Drilling leaves the caret inside the path.
         self.caret = len(before) + len(token) + int(kind != "drill")
         self.props["completion"] = {
             "kind": kind,
